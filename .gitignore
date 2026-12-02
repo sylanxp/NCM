@@ -1,0 +1,119 @@
+# ==========================================================
+# NCM 仓库 .gitignore
+# 原则：源码进仓、产物/密钥/单机残留只在本机或 Release 出现。
+# ==========================================================
+
+# ---- 0. 客户端破解产物（禁改清单 + B2 门禁输入，绝不上传） ----
+*.asar
+*.asar.orig
+*.asar.*
+*.asar.unpacked/
+resources/app.asar*
+# 理由：B2 门禁要用 app.asar.orig 重建出与 D952C2F9… 同哈希的 app.asar；
+#       原版 Electron 包属于第三方二进制，一律不进远端。
+
+# ---- 1. 原版二进制 / 分发产物（只在 Release 出现） ----
+*.exe
+*.dll
+*.7z
+*.zip
+*.ipa
+*.apk
+*.aab
+*.aar
+dist/
+build/
+# 理由：NCM-<ver>-portable-win-x64.zip / NCM-<ver>-setup.exe / app-64.7z / flux.ipa
+#       都是构建或分发产物；dist/ 是前端编译输出，只经 Release 附件交付。
+
+# ---- 2. 依赖与编译缓存 ----
+node_modules/
+*.tsbuildinfo
+.npm/
+.eslintcache
+target/
+*.class
+*.jar
+*.war
+*.nar
+*.ear
+out/
+go-gost/ss/
+go-gost/config.json
+go-gost/gost.json
+vendor/
+go.work
+go.work.sum
+# 理由：三套技术栈（Java/Node/Go）的依赖与编译输出，均可由源码 + 锁文件重建。
+
+# ---- 3. 密钥 / 环境 / 真实品牌域 ----
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+config-local.json
+secrets.json
+doraemon.jks
+branding/branding.json
+branding/*.json
+!branding/*.example.json
+# 理由：SITE_DOMAIN / REPO / DOWNLOAD_URL / COMPANY 会落进 branding.json / ncm.json 与 .env，
+#       真实域名与密钥不得推到远端；只提交 *.example.json 模板和 .env.example。
+
+# ---- 4. 日志 / 采样 / 备份 / 测试残留 ----
+logs/
+applog/
+log/
+*.log
+_watch*.log
+*_cdp*.log
+*.bak
+*.backup
+*.orig
+*.save
+*.patched
+*MachineGuid*
+*machine-guid*
+device.id
+.machine/
+# 理由：40 分钟哈希采样、CDP 验证、patch 备份、MachineGuid 类标识都是单机残留。
+
+# ---- 5. OS / IDE ----
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+.idea/
+.vscode/
+xcuserdata/
+*.iml
+*.iws
+*.ipr
+*.swp
+*.swo
+*~
+*.tmp
+*.temp
+.cache/
+# 理由：操作系统与编辑器生成物。
+
+# ---- 6. 数据库 / 压缩中转 / 证书 ----
+*.db
+*.sqlite
+*.sqlite3
+*.crt
+*.cert
+*.dmg
+*.gz
+*.iso
+*.rar
+*.tar
+*.tar.gz
+# 理由：数据库文件、压缩中转、证书，均不入仓。

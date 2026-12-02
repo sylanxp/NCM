@@ -1,0 +1,44 @@
+{
+  "$comment": "示例品牌（演示用）：验证换皮链路是否真的一处改全站。真跑请复制成 branding.json 再改。",
+  "product": {
+    "name": "极光云",
+    "shortName": "极光",
+    "company": "Aurora Cloud",
+    "siteHost": "aurora.example.com",
+    "siteUrl": "https://aurora.example.com",
+    "clientDownloadUrl": "https://aurora.example.com/download",
+    "repo": "yourorg/aurora-panel"
+  },
+  "admin": {
+    "username": "root_admin",
+    "password": "Chg_Me_2026!"
+  },
+  "install": {
+    "dir": "/opt/aurora",
+    "command": "aurora",
+    "envPrefix": "AURORA",
+    "backendPort": 6365,
+    "frontendPort": 6366
+  },
+  "theme": {
+    "defaultSkin": "aurora",
+    "skinName": "极光蓝",
+    "swatch": "linear-gradient(135deg,#22d3ee,#6366f1)",
+    "bg": "#04070d",
+    "glow1": "rgba(34, 211, 238, .24)",
+    "glow2": "rgba(99, 102, 241, .22)",
+    "primary": "199 100% 62%"
+  },
+  "assets": {
+    "favicon": "branding/assets/favicon.ico",
+    "logoPng": "branding/assets/icon.png",
+    "bgJpg": "branding/assets/bg.jpg",
+    "viteSvg": "branding/assets/vite.svg"
+  },
+  "targets": {
+    "favicon": "vite-frontend/favicon.ico",
+    "logoPng": "vite-frontend/src/images/icon.png",
+    "bgJpg": "vite-frontend/src/images/bg.jpg",
+    "viteSvg": "vite-frontend/public/vite.svg"
+  }
+}

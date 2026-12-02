@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+'use strict'
+// 换皮执行器 v2：读 branding/<brand>.json，把品牌字串 / 命令名 / 安装目录 / 环境变量前缀 / 图片 落到全仓。
+//
+// 用法:
+//   node tools/apply-branding.mjs --config branding/ncm.json            # 预览（默认不写盘）
+//   node tools/apply-branding.mjs --config branding/ncm.json --write    # 真写
+//
+// 只换：显示名、命令名、安装目录、环境变量前缀、镜像名、站点/仓库地址、默认账号、主题（可选）、图片。
+// 不动：API 路径、JSON 字段、Authorization 裸 token、端口语义、per-user exp_time/flow/num 字段。
+// 占位未填（值里还带 {{...}}）的一律跳过并报「未替换」，不会把模板串写进代码。
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..')
+const WRITE = process.argv.includes('--write')
+const cfgIdx = process.argv.indexOf('--config')
+const cfgPath = cfgIdx > 0 ? process.argv[cfgIdx + 1] : path.join(ROOT, 'branding', 'branding.json')
+const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+const P = cfg.product || {}
+const I = cfg.install || {}
+
+const isPlaceholder = (v) => typeof v !== 'string' || /^\{\{.*\}\}$/.test(v.trim())
+
+// ── 白名单（其余文件一律不碰）──────────────────────────────────────────
+const TEXT_FILES = [
+  'vite-frontend/index.html',
+  'vite-frontend/src/config/site.ts',
+  'vite-frontend/src/config/skins.ts',
+  'vite-frontend/src/styles/themes.css',
+  'vite-frontend/src/components/client-recommend-banner.tsx',
+  'vite-frontend/src/components/node-monitor.tsx',
+  'vite-frontend/src/layouts/admin.tsx',
+  'vite-frontend/src/pages/index.tsx',
+  'vite-frontend/src/pages/profile.tsx',
+  'vite-frontend/src/pages/config.tsx',
+  'vite-frontend/src/pages/dashboard.tsx',
+  'README.md',
+  'panel_install.sh',
+  'tms-hybrid.sh',
+  'install.sh',
+  'docker-compose-v4.yml',
+  'docker-compose-v6.yml',
+  'docker-compose-hybrid.yml',
+  'gost.sql',
+  'hybrid-schema-v1.sql',
+  'hybrid-schema-v2.sql',
+  'hybrid-schema-v3.sql',
+  'docs/反向代理.md',
+  '.github/workflows/release-gost.yml',
+  '.github/workflows/docker-build.yml',
+]
+
+// ── 替换规则（顺序敏感）────────────────────────────────────────────────
+const RULES = []
+const add = (name, find, to) => { if (to !== undefined && !isPlaceholder(to)) RULES.push({ name, find, to }) }
+const skip = []
+
+// 1) 安装目录（必须在裸 tms 之前）
+if (I.dir && I.dir !== '/opt/tms') add('安装目录', '/opt/tms', I.dir)
+// 1b) 内部标识符 tms_xxx（卷名 / 函数名 / localStorage key）——必须整体一致，否则升级脚本找不到旧卷
+if (I.command && I.command !== 'tms') add('内部标识符', 'tms_', I.command + '_')
+// 2) 环境变量前缀（必须保持 ASCII；bash 不认中文变量名）
+if (I.envPrefix && String(I.envPrefix).toUpperCase() !== 'TMS') {
+  const p = String(I.envPrefix).toUpperCase()
+  if (!/^[A-Z][A-Z0-9_]*$/.test(p)) throw new Error(`install.envPrefix 必须是 ASCII 大写标识符: ${p}`)
+  add('环境变量前缀', 'TMS_', p + '_')
+}
+// 3) 镜像名
+if (I.imageBackend) add('后端镜像名', 'tms-backend', I.imageBackend)
+if (I.imageFrontend) add('前端镜像名', 'tms-frontend', I.imageFrontend)
+// 4) 命令名（裸 tms，含 tms-panel.sh / tms_caddy_data / tms update 这类）
+if (I.command && I.command !== 'tms') add('命令名', /\btms\b/g, I.command)
+// 5) 产品显示名
+if (P.name && P.name !== 'TMS') add('产品名', 'TMS', P.name)
+// 6) 站点 / 仓库 / 下载地址（占位未填则跳过）
+if (P.siteHost && P.siteHost !== '3yuedaohang.com') add('站点域名', '3yuedaohang.com', P.siteHost)
+if (P.repo && P.repo !== 'Teminuosi/Tms') add('仓库地址', 'Teminuosi/Tms', P.repo)
+if (P.clientDownloadUrl && P.clientDownloadUrl !== 'https://3yuedaohang.com/tms-download.html?ref=panel') {
+  add('客户端下载页', 'https://3yuedaohang.com/tms-download.html?ref=panel', P.clientDownloadUrl)
+}
+if (isPlaceholder(P.siteHost)) skip.push('站点域名（SITE_DOMAIN 未填）')
+if (isPlaceholder(P.repo)) skip.push('仓库地址（REPO 未填）')
+if (isPlaceholder(P.clientDownloadUrl)) skip.push('客户端下载页（DOWNLOAD_URL 未填）')
+if (isPlaceholder(P.company)) skip.push('公司名（COMPANY 未填）')
+// 7) 主题（配置里没有 theme 键就整段跳过）
+if (cfg.theme) {
+  if (cfg.theme.skinName) add('皮肤文案', '三月空间', cfg.theme.skinName)
+  add('皮肤色块', 'linear-gradient(135deg,#8a6bff,#5b8cff)', cfg.theme.swatch)
+  add('背景色', '#05070e', cfg.theme.bg)
+  add('主光斑', 'rgba(123, 92, 255, .26)', cfg.theme.glow1)
+  add('副光斑', 'rgba(79, 139, 255, .20)', cfg.theme.glow2)
+  add('主色', '--heroui-primary: 251.4 100% 68%', cfg.theme.primary ? `--heroui-primary: ${cfg.theme.primary}` : undefined)
+}
+// 8) 默认管理员（配置里没有 admin 键就整段跳过）
+if (cfg.admin && cfg.admin.username) {
+  add('默认账号', 'admin_user', cfg.admin.username)
+} else {
+  skip.push('默认管理员账号（admin 未配置，保持原值）')
+}
+
+// ── 收费门去除（只动展示与前端判断；不动 per-user 字段）─────────────────
+// 结论：这个面板**没有**客户端授权门（授权在 studio.3yueshop.com，已由客户端 P1–P3 摘掉）。
+// 面板里只有「用户/隧道到期」这类 per-user 配额提示与校验，属于业务字段的展示，不是会员墙；
+// 按「不动 per-user exp_time/flow/num」的约束保持原样。真拦截在后端 R.err（见交付说明第五节），
+// 改它需要重编译 Java 且会改变配额语义，留给你决策后再动。
+const NO_GATE = []
+
+// ── 执行 ───────────────────────────────────────────────────────────────
+// 受保护的字符串：先换成哨兵，跑完规则再换回来（这些是线上地址的一部分，改名就断链）
+const PROTECT = ['tms-download']
+const SENT = '__NCM_KEEP_'
+let totalHits = 0
+let touchedFiles = 0
+const perFileSummary = []
+
+for (const rel of TEXT_FILES) {
+  const p = path.join(ROOT, rel)
+  if (!fs.existsSync(p)) { perFileSummary.push(`SKIP  ${rel}（不存在）`); continue }
+  const orig = fs.readFileSync(p, 'utf8')
+  let text = orig
+  const kept = []
+  PROTECT.forEach((s, i) => {
+    if (text.includes(s)) { kept.push([SENT + i + '__', s]); text = text.split(s).join(SENT + i + '__') }
+  })
+  const hits = []
+  for (const r of RULES) {
+    const isRe = r.find instanceof RegExp
+    const before = text
+    let idx = -1
+    // 逐处记录行号
+    if (!isRe) {
+      while ((idx = text.indexOf(r.find, idx + 1)) !== -1) {
+        hits.push({ line: text.slice(0, idx).split('\n').length, from: r.find, to: r.to, rule: r.name })
+      }
+      text = text.split(r.find).join(r.to)
+    } else {
+      const re = new RegExp(r.find.source, r.find.flags.includes('g') ? r.find.flags : r.find.flags + 'g')
+      let m
+      while ((m = re.exec(text)) !== null) {
+        hits.push({ line: text.slice(0, m.index).split('\n').length, from: m[0], to: r.to, rule: r.name })
+        if (m[0].length === 0) re.lastIndex++
+      }
+      text = text.replace(re, r.to)
+    }
+    if (text === before) { /* 没命中 */ }
+  }
+  if (cfg.features && cfg.features.paywall === false) {
+    for (const [f, from, to] of NO_GATE) {
+      if (f !== rel || !text.includes(from)) continue
+      const idx = text.indexOf(from)
+      hits.push({ line: text.slice(0, idx).split('\n').length, from: from.slice(0, 60) + '…', to: to.slice(0, 60) + '…', rule: '去收费门' })
+      text = text.replace(from, to)
+    }
+  }
+  for (const [tok, orig2] of kept) text = text.split(tok).join(orig2)
+  if (text !== orig) {
+    touchedFiles++
+    totalHits += hits.length
+    hits.sort((a, b) => a.line - b.line)
+    const lines = [`\n${rel}  (${hits.length} 处)`]
+    for (const h of hits) lines.push(`  L${String(h.line).padEnd(5)} ${h.from}  ->  ${h.to}`)
+    perFileSummary.push(lines.join('\n'))
+    if (WRITE) fs.writeFileSync(p, text)
+  }
+}
+
+// ── gost.sql 默认管理员哈希（只有配置了 admin.password 才重算）──────────
+if (cfg.admin && cfg.admin.password && cfg.admin.username) {
+  const p = path.join(ROOT, 'gost.sql')
+  const sql = fs.readFileSync(p, 'utf8')
+  const md5 = crypto.createHash('md5').update(cfg.admin.password).digest('hex')
+  const re = /\(1, '[^']*', '[0-9a-f]{32}', 0,/g
+  const m = sql.match(re)
+  if (m && m[0] !== `(1, '${cfg.admin.username}', '${md5}', 0,`) {
+    perFileSummary.push(`\ngost.sql 默认管理员\n  ${m[0]}  ->  (1, '${cfg.admin.username}', '${md5}', 0,`)
+    if (WRITE) fs.writeFileSync(p, sql.replace(re, `(1, '${cfg.admin.username}', '${md5}', 0,`))
+    totalHits++
+  }
+}
+
+// ── 图片 ───────────────────────────────────────────────────────────────
+for (const [key, src] of Object.entries(cfg.assets || {})) {
+  const dst = (cfg.targets || {})[key]
+  if (!dst) continue
+  const s = path.join(ROOT, src)
+  if (!fs.existsSync(s)) { perFileSummary.push(`ASSET ${key}: 缺 ${src}（跳过，保留原图）`); continue }
+  perFileSummary.push(`ASSET ${key}: ${src} -> ${dst}`)
+  if (WRITE) fs.copyFileSync(s, path.join(ROOT, dst))
+}
+
+console.log(perFileSummary.join('\n') || '(无改动)')
+if (skip.length) console.log('\n跳过（占位未填/未配置）：\n  ' + skip.join('\n  '))
+console.log(`\n${WRITE ? '已写入' : '预览（未写盘，加 --write 生效）'}：${touchedFiles} 个文件 / ${totalHits} 处`)
