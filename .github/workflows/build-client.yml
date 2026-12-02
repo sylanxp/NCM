@@ -74,13 +74,14 @@ jobs:
           }
           Write-Host "::notice::门禁通过：app.asar.orig SHA256 = $got"
 
-      - name: 换皮（B1 驱动；branding/ncm.json 缺失则显式跳过）
+      - name: 换皮（B1 驱动，branding/ncm.json 为已提交的占位版）
         shell: pwsh
         run: |
           if (Test-Path 'branding\ncm.json') {
             node tools/apply-branding.mjs --config branding/ncm.json --write
           } else {
-            Write-Host "::warning::branding/ncm.json 未提交（含真实域名占位，按 G2 不入库）。跳过换皮。接入 B2 前需通过 secret BRANDING_JSON 注入并落盘到 branding/ncm.json。"
+            Write-Host "::error::branding/ncm.json 缺失（G6-1 已提交占位版，正常 checkout 必有）。检查 .gitignore 例外 !branding/ncm.json 是否被误删。"
+            exit 1
           }
 
       # TODO(B2)：补丁 + 重打包 + 出 zip 尚未接入。接入后取消下面注释，并按真实产物启用。

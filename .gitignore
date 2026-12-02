@@ -60,6 +60,7 @@ doraemon.jks
 branding/branding.json
 branding/*.json
 !branding/*.example.json
+!branding/ncm.json
 # 理由：SITE_DOMAIN / REPO / DOWNLOAD_URL / COMPANY 会落进 branding.json / ncm.json 与 .env，
 #       真实域名与密钥不得推到远端；只提交 *.example.json 模板和 .env.example。
 

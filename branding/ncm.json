@@ -1,0 +1,24 @@
+{
+  "$comment": "NCM 品牌档（唯一真源）。带 {{...}} 的键是待填占位，脚本会跳过并报「未替换」，不会把模板串写进代码。",
+  "product": {
+    "name": "NCM",
+    "shortName": "NCM",
+    "company": "{{COMPANY}}",
+    "siteHost": "{{SITE_DOMAIN}}",
+    "siteUrl": "https://{{SITE_DOMAIN}}",
+    "clientDownloadUrl": "{{DOWNLOAD_URL}}",
+    "repo": "{{REPO}}"
+  },
+  "install": {
+    "dir": "/opt/ncm",
+    "command": "ncm",
+    "envPrefix": "NCM",
+    "imageBackend": "ncm-backend",
+    "imageFrontend": "ncm-frontend",
+    "backendPort": 6365,
+    "frontendPort": 6366
+  },
+  "features": {
+    "paywall": false
+  }
+}
