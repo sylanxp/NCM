@@ -1,0 +1,110 @@
+name: build-client
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '产物版本号（不含 v，如 0.1.89-ncm.1）'
+        required: false
+        default: '0.1.89-ncm.1'
+  push:
+    tags:
+      - 'v*-ncm.*'
+
+permissions:
+  contents: write
+
+env:
+  ASSET_TAG: build-input
+  # 原版 app.asar.orig 固定门禁哈希：拉回后必须与此一致，不等即 fail。
+  # 实测：D:\FQ\TMS-0.1.89-portable\resources\app.asar.orig（0.1.89 原版，94,086,394 字节）
+  ORIG_ASAR_SHA256: 0948369764856B5BA303BB1FB1B74EBB2019B60A58E5BAE35A841ACDEF22430E
+  NODE_VERSION: '20'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 解析版本号
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "push") {
+            $v = "${{ github.ref_name }}".TrimStart('v')
+          } else {
+            $v = "${{ inputs.version }}"
+          }
+          if ([string]::IsNullOrWhiteSpace($v)) {
+            Write-Host "::error::拿不到版本号（tag 未带 v 前缀，或 dispatch 未填 version）。"
+            exit 1
+          }
+          Write-Host "VERSION=$v"
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 拉取门禁输入 app.asar.orig
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path .build-input | Out-Null
+          gh release download $env:ASSET_TAG --repo sylanxp/NCM --pattern app.asar.orig --dir .build-input
+          if (-not (Test-Path '.build-input\app.asar.orig')) {
+            Write-Host "::error::拉取不到门禁输入 app.asar.orig（release tag=${env:ASSET_TAG} 资产缺失）。请在本地执行：gh release upload ${env:ASSET_TAG} <app.asar.orig 绝对路径> --repo sylanxp/NCM"
+            exit 1
+          }
+          Get-Item '.build-input\app.asar.orig' | Select-Object Name, Length
+
+      - name: 校验 app.asar.orig SHA256（门禁）
+        shell: pwsh
+        run: |
+          $got  = (Get-FileHash '.build-input\app.asar.orig' -Algorithm SHA256).Hash.ToLower()
+          $want = $env:ORIG_ASAR_SHA256.ToLower()
+          Write-Host "got  = $got"
+          Write-Host "want = $want"
+          if ($got -ne $want) {
+            Write-Host "::error::门禁失败：app.asar.orig SHA256 不符。期望 $want，实际 $got。终止构建，绝不用错误文件继续。"
+            exit 1
+          }
+          Write-Host "::notice::门禁通过：app.asar.orig SHA256 = $got"
+
+      - name: 换皮（B1 驱动；branding/ncm.json 缺失则显式跳过）
+        shell: pwsh
+        run: |
+          if (Test-Path 'branding\ncm.json') {
+            node tools/apply-branding.mjs --config branding/ncm.json --write
+          } else {
+            Write-Host "::warning::branding/ncm.json 未提交（含真实域名占位，按 G2 不入库）。跳过换皮。接入 B2 前需通过 secret BRANDING_JSON 注入并落盘到 branding/ncm.json。"
+          }
+
+      # TODO(B2)：补丁 + 重打包 + 出 zip 尚未接入。接入后取消下面注释，并按真实产物启用。
+      # 门禁：重建出的 app.asar 必须等于部署件实测哈希 EC0D2D947EE4EB68E1A71D39210C747E1F49E3976315E65C5C4FBEFE64FED1C1。
+      # - name: B2 补丁/构建入口
+      #   shell: pwsh
+      #   run: node tools/build-client.mjs --orig .build-input/app.asar.orig --expect $env:ORIG_ASAR_SHA256 --version $env:VERSION
+      #
+      # - name: 产出 SHA256SUMS.txt
+      #   shell: pwsh
+      #   run: |
+      #     Get-FileHash "NCM-$env:VERSION-portable-win-x64.zip" -Algorithm SHA256 |
+      #       ForEach-Object { "$($_.Hash.ToLower())  NCM-$env:VERSION-portable-win-x64.zip" } |
+      #       Set-Content -Path SHA256SUMS.txt -Encoding ascii
+      #
+      # - name: 留档产物（不上传 Release）
+      #   uses: actions/upload-artifact@v4
+      #   with:
+      #     name: ncm-portable-${{ env.VERSION }}
+      #     path: |
+      #       NCM-*-portable-win-x64.zip
+      #       SHA256SUMS.txt
+
+      - name: B2 未接入（显式跳过构建）
+        shell: pwsh
+        run: |
+          Write-Host "::warning::B2 构建/出包尚未接入：本工作流当前止于「拉取 + 门禁校验」。不产出 zip / setup，不上传 Release。"
