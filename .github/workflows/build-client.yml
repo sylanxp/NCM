@@ -19,6 +19,8 @@ env:
   # 原版 app.asar.orig 固定门禁哈希：拉回后必须与此一致，不等即 fail。
   # 实测：D:\FQ\TMS-0.1.89-portable\resources\app.asar.orig（0.1.89 原版，94,086,394 字节）
   ORIG_ASAR_SHA256: 0948369764856B5BA303BB1FB1B74EBB2019B60A58E5BAE35A841ACDEF22430E
+  # 重建门禁：从 app.asar.orig 打完 10 处补丁重打包后的 app.asar 必须等于此值（A 阶段部署件实测）
+  ASAR_TARGET_SHA256: EC0D2D947EE4EB68E1A71D39210C747E1F49E3976315E65C5C4FBEFE64FED1C1
   NODE_VERSION: '20'
 
 jobs:
@@ -84,11 +86,10 @@ jobs:
             exit 1
           }
 
-      # TODO(B2)：补丁 + 重打包 + 出 zip 尚未接入。接入后取消下面注释，并按真实产物启用。
-      # 门禁：重建出的 app.asar 必须等于部署件实测哈希 EC0D2D947EE4EB68E1A71D39210C747E1F49E3976315E65C5C4FBEFE64FED1C1。
-      # - name: B2 补丁/构建入口
+      # TODO(B2)：补丁 + 重打包 + 出 zip 已实现（tools/build-client.mjs），但 CI 侧还缺 --exe/--template/--unpacked 注入，暂不启用。
+      # - name: B2 补丁/构建入口（门禁：重建 app.asar 必须等于 ASAR_TARGET_SHA256）
       #   shell: pwsh
-      #   run: node tools/build-client.mjs --orig .build-input/app.asar.orig --expect $env:ORIG_ASAR_SHA256 --version $env:VERSION
+      #   run: node tools/build-client.mjs --orig .build-input/app.asar.orig --unpacked <注入目录> --orig-expect $env:ORIG_ASAR_SHA256 --expect $env:ASAR_TARGET_SHA256 --version $env:VERSION
       #
       # - name: 产出 SHA256SUMS.txt
       #   shell: pwsh

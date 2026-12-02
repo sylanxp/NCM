@@ -38,7 +38,7 @@ const TEXT_FILES = [
   'vite-frontend/src/pages/dashboard.tsx',
   'README.md',
   'panel_install.sh',
-  'tms-hybrid.sh',
+  'ncm-hybrid.sh',
   'install.sh',
   'docker-compose-v4.yml',
   'docker-compose-v6.yml',
