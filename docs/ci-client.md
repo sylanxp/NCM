@@ -18,10 +18,20 @@ app.asar.orig（0.1.89 原版，94,086,394 字节）
 SHA256 = 0948369764856B5BA303BB1FB1B74EBB2019B60A58E5BAE35A841ACDEF22430E
 ```
 
-部署件（A 阶段补丁后 `app.asar`，B2 门禁目标）实测：
+部署件（A 阶段补丁后 `app.asar`，无换皮，B2 回归门禁目标）实测：
 
 ```
 SHA256 = EC0D2D947EE4EB68E1A71D39210C747E1F49E3976315E65C5C4FBEFE64FED1C1
+```
+
+客户端换皮后（P1–P10 + `branding/ncm.json` 客户端品牌段），重建门禁目标：
+
+```
+SHA256 = 3540ee77e7296cd9a72b4ea1bf926b63fb9fb43f79ed05179afe2f4e023a5c55
+来源：tools/build-client.mjs --brand branding/ncm.json 两次独立构建同值；
+      同一脚本不带 --brand 时仍产出 EC0D2D94…，证明换皮是唯一增量。
+包含：10 处补丁 + branding.gen.cjs + main.cjs/tray.cjs 标题读 BRAND + renderer/dist/index.html <title>
+      + renderer bundle 159 处 + 主进程/辅助窗口 473 处独立 TMS→NCM
 ```
 
 ## 3. 首次上传（只做一次）

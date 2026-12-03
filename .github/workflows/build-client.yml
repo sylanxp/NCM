@@ -19,8 +19,9 @@ env:
   # 原版 app.asar.orig 固定门禁哈希：拉回后必须与此一致，不等即 fail。
   # 实测：D:\FQ\TMS-0.1.89-portable\resources\app.asar.orig（0.1.89 原版，94,086,394 字节）
   ORIG_ASAR_SHA256: 0948369764856B5BA303BB1FB1B74EBB2019B60A58E5BAE35A841ACDEF22430E
-  # 重建门禁：从 app.asar.orig 打完 10 处补丁重打包后的 app.asar 必须等于此值（A 阶段部署件实测）
-  ASAR_TARGET_SHA256: EC0D2D947EE4EB68E1A71D39210C747E1F49E3976315E65C5C4FBEFE64FED1C1
+  # 重建门禁：从 app.asar.orig 打完 10 处补丁 + 客户端换皮（branding/ncm.json）后重打包的 app.asar。
+  # 来源：本地 tools/build-client.mjs 两次独立构建同值（可复现）；不带 --brand 时仍等于 A 阶段 EC0D2D94…（回归已验）
+  ASAR_TARGET_SHA256: 3540ee77e7296cd9a72b4ea1bf926b63fb9fb43f79ed05179afe2f4e023a5c55
   NODE_VERSION: '20'
 
 jobs:

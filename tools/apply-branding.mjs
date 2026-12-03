@@ -193,3 +193,27 @@ for (const [key, src] of Object.entries(cfg.assets || {})) {
 console.log(perFileSummary.join('\n') || '(无改动)')
 if (skip.length) console.log('\n跳过（占位未填/未配置）：\n  ' + skip.join('\n  '))
 console.log(`\n${WRITE ? '已写入' : '预览（未写盘，加 --write 生效）'}：${touchedFiles} 个文件 / ${totalHits} 处`)
+
+// ── 客户端落点（Electron asar 内）────────────────────────────────────
+// 白名单不止上面的源码文件：客户端品牌落在 app.asar 内，必须先解包再由同一个驱动处理。
+//   node tools/apply-branding.mjs --config branding/ncm.json --client-app <解包目录>
+// 驱动实现在 tools/client/brand.mjs（与 build-client.mjs 共用，避免两套规则漂移）。
+// 覆盖的落点：electron/branding.gen.cjs（生成）、main.cjs 窗口标题、tray.cjs tooltip/气泡、
+//            package.json description、renderer/dist/index.html <title>、
+//            renderer/dist/assets/*.js、electron/**/*.cjs、electron/**/*.js。
+const clientAppIdx = process.argv.indexOf('--client-app')
+if (clientAppIdx > 0) {
+  const appDir = process.argv[clientAppIdx + 1]
+  if (!appDir || !fs.existsSync(appDir)) {
+    console.error(`--client-app 目录不存在：${appDir}`)
+    process.exit(1)
+  }
+  const { applyClientBrand } = await import('./client/brand.mjs')
+  const res = applyClientBrand(appDir, cfg, (m) => console.log(m))
+  console.log(`\n客户端换皮：renderer=${res.renderer} cjs=${res.cjs} 文件=${res.files}`)
+  console.log(`残留独立 TMS = ${res.residual.standalone}；受保护 TMS_* 标识符 = ${res.residual.protectedIds}`)
+  if (res.residual.standalone !== 0) {
+    console.error('客户端换皮后仍有独立 TMS 文案，失败')
+    process.exit(1)
+  }
+}

@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process'
 import { extractAsar, packAsar } from './client/asar.mjs'
 import { applyPatches } from './client/patch.mjs'
 import { flipFuse, locateFuse } from './client/fuse.mjs'
+import { applyClientBrand, countResidualTms, resolveBrand } from './client/brand.mjs'
 
 function sha256Of(p) { return createHash('sha256').update(fs.readFileSync(p)).digest('hex') }
 
@@ -40,6 +41,9 @@ const exeName = arg('--exe-name', 'NCM.exe')
 const fuseOffsetRaw = arg('--fuse-offset', null)
 const template = arg('--template', null)
 const version = arg('--version', null)
+const brandPath = arg('--brand', null)
+const rcedit = arg('--rcedit', null)
+const cdpVerify = has('--cdp-verify')
 const outDir = path.resolve(arg('--out', process.cwd()))
 const workDir = path.resolve(arg('--workdir', path.join(os.tmpdir(), `ncm-build-${process.pid}-${Date.now()}`)))
 
@@ -74,6 +78,36 @@ extractAsar(orig, appDir)
 const { fail: patchFail } = applyPatches(appDir)
 if (patchFail) fail('补丁未全部就位，终止')
 
+// 3b) 客户端换皮（P1–P10 之后，pack 之前）
+let brandInfo = null
+if (brandPath) {
+  if (!fs.existsSync(brandPath)) fail(`--brand 不存在：${brandPath}`)
+  const brandJson = JSON.parse(fs.readFileSync(brandPath, 'utf8'))
+  console.log(`=== 换皮：${brandPath}`)
+  brandInfo = applyClientBrand(appDir, brandJson)
+  console.log(`换皮统计：renderer=${brandInfo.renderer} cjs=${brandInfo.cjs} 文件=${brandInfo.files}`)
+  const r = brandInfo.residual
+  console.log(`残留独立 TMS = ${r.standalone}；受保护 TMS_* 标识符 = ${r.protectedIds}`)
+  if (r.files.length) {
+    for (const f of r.files) console.log(`  ${f.rel}  standalone=${f.standalone} ids=${f.protectedIds}`)
+  }
+  if (r.standalone !== 0) fail(`换皮后仍有 ${r.standalone} 处独立 TMS 文案，终止`)
+} else {
+  console.log('::warning::未给 --brand，跳过客户端换皮（产物仍是 TMS 品牌）')
+}
+
+// 3c) 可选：注入 CDP 调试开关（只给 B3 验证用，不带此参数不进包）
+if (cdpVerify) {
+  const mainPath = path.join(appDir, 'electron/main.cjs')
+  let m = fs.readFileSync(mainPath, 'utf8')
+  const marker = "// [CDP-VERIFY] 带 --cdp-verify 启动才开 9222（仅验证包）\nif (process.argv.includes('--cdp-verify')) app.commandLine.appendSwitch('remote-debugging-port', '9222')\n"
+  if (!m.includes('[CDP-VERIFY]')) {
+    m = m.replace('let mainWindow = null', marker + 'let mainWindow = null')
+    fs.writeFileSync(mainPath, m)
+    console.log('OK    注入 CDP 开关（--cdp-verify）')
+  }
+}
+
 // 4) 重打包
 const packedAsar = path.join(workDir, 'app.asar')
 packAsar(appDir, packedAsar, unpacked)
@@ -82,10 +116,17 @@ packAsar(appDir, packedAsar, unpacked)
 const builtHash = sha256Of(packedAsar)
 console.log(`built  sha256 = ${builtHash}`)
 console.log(`expect sha256 = ${expect}`)
-if (builtHash.toLowerCase() !== expect.toLowerCase()) {
+const noGate = has('--no-gate')
+const gateReason = arg('--reason', '')
+if (noGate) {
+  if (!gateReason) fail('--no-gate 必须同时给 --reason（说明为什么这次不套发布门禁）')
+  console.log(`::warning::本次跳过发布门禁（--no-gate）：${gateReason}`)
+  console.log(`::warning::产物只用于验证，不得作为发布件。实际哈希 ${builtHash}`)
+} else if (builtHash.toLowerCase() !== expect.toLowerCase()) {
   fail(`重建门禁失败：期望 ${expect}，实际 ${builtHash}。脚本/补丁与 A 阶段不一致，终止，不用错误产物继续。`)
+} else {
+  console.log('::notice::重建门禁通过：app.asar 与部署件哈希一致')
 }
-console.log('::notice::重建门禁通过：app.asar 与部署件哈希一致')
 
 // 6) exe fuse 翻转 + 改名
 let builtExe = null
@@ -103,6 +144,38 @@ if (exe) {
   fs.writeFileSync(builtExe, buf)
   console.log(`fuse[4] 翻转${r.changed ? '' : '（已是 0，跳过）'} @ 0x${flipAt.toString(16)}，states 现为 "${r.states}"`)
   console.log(`exe -> ${builtExe}（${buf.length} bytes）`)
+
+  // exe 版本资源（ProductName / FileDescription / CompanyName / OriginalFilename / 图标）
+  if (rcedit) {
+    if (!fs.existsSync(rcedit)) fail(`--rcedit 不存在：${rcedit}`)
+    if (!brandPath) fail('--rcedit 需要 --brand（品牌值来源）')
+    const B = resolveBrand(JSON.parse(fs.readFileSync(brandPath, 'utf8')))
+    const iconCandidates = [
+      path.join(path.dirname(brandPath), 'assets', 'icon.ico'),
+      path.join(path.dirname(brandPath), '..', 'branding', 'assets', 'icon.ico'),
+    ]
+    const icon = iconCandidates.find((p) => fs.existsSync(p))
+    // rcedit v2 只有 --set-version-string <key> <value>，四个字段都走它
+    const args = [
+      builtExe,
+      '--set-version-string', 'ProductName', B.productName,
+      '--set-version-string', 'FileDescription', B.description,
+      '--set-version-string', 'CompanyName', B.company,
+      '--set-version-string', 'OriginalFilename', exeName,
+      '--set-version-string', 'InternalName', B.productName,
+    ]
+    if (icon) args.push('--set-icon', icon)
+    try {
+      execFileSync(rcedit, args, { stdio: 'pipe' })
+      console.log(`rcedit ok：ProductName=${B.productName} CompanyName=${B.company} OriginalFilename=${exeName}`)
+      console.log(`图标：${icon ? icon : '未提供（branding/assets/icon.ico 缺失，保留原图标）'}`)
+      if (!icon) console.log('::warning::branding/assets/icon.ico 缺失，exe 图标仍是原版')
+    } catch (e) {
+      fail(`rcedit 失败：${String(e.stderr || e.message).slice(0, 400)}`)
+    }
+  } else {
+    console.log('::warning::未给 --rcedit，exe 版本资源保持原样（ProductName 仍为 TMS）')
+  }
 }
 
 // 7) 组装绿色版 zip（可选：需 --template 与 --version）

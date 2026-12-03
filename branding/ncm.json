@@ -18,6 +18,11 @@
     "backendPort": 6365,
     "frontendPort": 6366
   },
+  "client": {
+    "windowTitle": "NCM 节点指挥舱",
+    "description": "NCM 客户端 — 一体化搭节点桌面 App",
+    "exeName": "NCM.exe"
+  },
   "features": {
     "paywall": false
   }
