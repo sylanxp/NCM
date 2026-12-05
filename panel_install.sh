@@ -441,6 +441,12 @@ get_config_params() {
   local want_f="$FRONTEND_PORT" want_b="$BACKEND_PORT"
   FRONTEND_PORT=$(pick_free_port "$FRONTEND_PORT")
   BACKEND_PORT=$(pick_free_port "$BACKEND_PORT")
+  # 两次 pick 互相不知道对方选了什么:6365 和 6366 同时被占时,两次扫描会双双收敛到
+  # 同一个空闲端口(实测都变成 6367),compose up 随即报
+  # "Bind for 0.0.0.0:6367 failed: port is already allocated",看着像面板装坏了。
+  if [ "$BACKEND_PORT" = "$FRONTEND_PORT" ]; then
+    BACKEND_PORT=$(pick_free_port $((FRONTEND_PORT + 1)))
+  fi
   [ "$FRONTEND_PORT" != "$want_f" ] && echo "   ⚠️ 端口 $want_f 被占用,前端改用 $FRONTEND_PORT"
   [ "$BACKEND_PORT" != "$want_b" ] && echo "   ⚠️ 端口 $want_b 被占用,后端改用 $BACKEND_PORT"
 
