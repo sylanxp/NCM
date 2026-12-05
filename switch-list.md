@@ -1,4 +1,4 @@
-# switch-list — 上游依赖来源切换全集
+﻿# switch-list — 上游依赖来源切换全集
 
 > **口径**：全仓 `Get-ChildItem -Recurse`，排除 `.git/` 与二进制（`.png/.webp/.ico/.ipa/.apk/.jar/.ttc/.jpg/.xuserstate/.plist/.xcscheme`）。
 > **匹配大小写敏感**（`Select-String -CaseSensitive`）。上一轮用默认不区分大小写，把 `getMsg` / `timeoutMs` / `clientMsg` 误判成 `Tms`（190 → 149），本表已修正。
@@ -305,6 +305,7 @@
 | 刷新后 digest 复核 | `gh api repos/sylanxp/NCM/releases/tags/1.0.2` | — | `updated_at=2026-12-05T13:13:18Z`；5 个文本资产 digest 仍全等于 main：`dd505a17`(v4) / `970e2ada`(v6) / `4e6416cf`(panel_install.sh, 76578 B) / `cc3ead14`(install.sh) / `9c4a3b27`(gost.sql) |
 | `assets_only` 守卫（tag 不存在） | 抽 `update-release-files` 的守卫块，stub `gh` 跑两个分支 | **0 / 1** | release 不存在 → `::error::release 9.9.9 不存在，无法仅刷新资产。先打 tag（或 bump VERSION）再跑。` 且 **exit 1**；release 存在 → 守卫放行 |
 | 既有自动刷新机制确认 | `gh run list` 查历史 | — | push `5b548e8`（pull 修复，**未带** `[skip ci]`）触发了 run 47519852742；因 tag 1.0.2 已存在，`update-release-files` 自动执行，release `updated_at` 由 12:14:20Z 变为 **12:29:05Z** —— 证明「push 即自动刷资产」本来就成立，`assets_only` 补的是「不想重建镜像时也能刷」 |
+| `[skip ci]` 是否真能挡住全量构建 | `gh api "repos/sylanxp/NCM/actions/runs?head_sha=<sha>"` 逐个查 | — | `8fc3bca` **runs=0**、`11f4e8b` **runs=0**、`c4c7522` **runs=0**。`gh run list --limit 10` 里最新仍是 `47523784626`（assets_only dispatch），其后三次 docs/ci 提交均未产生 run。**未触发全量构建，无需 amend 或强推** |
 | **`install_panel` 补 pull（发现并修复）** | RA2 造 stale：`docker tag mysql:5.7 ghcr.io/sylanxp/ncm-{backend,frontend}:latest` → 两个 tag 的 Id 变成 `sha256:4bc6bc96…`（mysql） | — | 复现「装了没变」的成因：修前 `install_panel` 不 pull，`up -d` 会直接拿这两个 mysql 镜像起容器 |
 | 同上：pull 自愈 | RA2 `docker compose --env-file .env pull`（即新增步骤的等价命令） | **0** | `ncm-backend Pulled` / `ncm-frontend Pulled`；Id 恢复 `b7f1aa21…` / `f23812db…` |
 | 同上：端到端 | RA2 伪造过期 tag 后跑完整 `bash ./panel_install.sh`（不人工干预） | **0** | 装完镜像 Id = `b7f1aa21…` / `f23812db…`（**不是** mysql 的 `4bc6bc96…`），三容器正常起来。若无此修复，容器会由 mysql 镜像创建并起不来 |
