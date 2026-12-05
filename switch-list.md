@@ -1,4 +1,4 @@
-﻿# switch-list — 上游依赖来源切换全集
+# switch-list — 上游依赖来源切换全集
 
 > **口径**：全仓 `Get-ChildItem -Recurse`，排除 `.git/` 与二进制（`.png/.webp/.ico/.ipa/.apk/.jar/.ttc/.jpg/.xuserstate/.plist/.xcscheme`）。
 > **匹配大小写敏感**（`Select-String -CaseSensitive`）。上一轮用默认不区分大小写，把 `getMsg` / `timeoutMs` / `clientMsg` 误判成 `Tms`（190 → 149），本表已修正。
@@ -301,6 +301,10 @@
 | **1.0.2 端到端重装** | RA2 `bash ./panel_install.sh`（从 main 拉最新） | **0** | 端口 6366/6365 被旧容器占 → 自动改用 **6367 / 6368**（不是双双撞到 6367，**端口去重修复在真实冲突下生效**）；下载的 compose 含新 healthcheck；`gost.sql` 落盘即 `-rw-r--r--`；三服务 3/3 healthy |
 | 1.0.2 版本接口 | RA2 `POST /api/v1/version/info` | **200 code=0** | `{"buildTime":"2026-12-05T12:09:53Z","commit":"0e9a301","panelVersion":"1.0.2","updateAvailable":false}`；容器内 `NCM_BUILD_COMMIT=0e9a301` 一致 |
 | **默认口令加固** | RA2 `UPDATE user SET pwd=MD5(<随机>)` + 双向登录验证 | **0** | 旧口令 `admin_user` → `{"code":-1,"msg":"账号或密码错误"}`；新口令 → `code:0` + token。口令写入 `/root/ncm-test/ADMIN_PASSWORD`（`-rw-------`），未进对话 |
+| **`install_panel` 补 pull（发现并修复）** | RA2 造 stale：`docker tag mysql:5.7 ghcr.io/sylanxp/ncm-{backend,frontend}:latest` → 两个 tag 的 Id 变成 `sha256:4bc6bc96…`（mysql） | — | 复现「装了没变」的成因：修前 `install_panel` 不 pull，`up -d` 会直接拿这两个 mysql 镜像起容器 |
+| 同上：pull 自愈 | RA2 `docker compose --env-file .env pull`（即新增步骤的等价命令） | **0** | `ncm-backend Pulled` / `ncm-frontend Pulled`；Id 恢复 `b7f1aa21…` / `f23812db…` |
+| 同上：端到端 | RA2 伪造过期 tag 后跑完整 `bash ./panel_install.sh`（不人工干预） | **0** | 装完镜像 Id = `b7f1aa21…` / `f23812db…`（**不是** mysql 的 `4bc6bc96…`），三容器正常起来。若无此修复，容器会由 mysql 镜像创建并起不来 |
+| 1.0.2 复验（修复后重装） | RA2 三服务 / 页面 / 版本接口 / 表数 | **0** | 3/3 healthy（10s）；端口回到 6365/6366；页面 `http=200 size=4821 <title>NCM</title>`；`{"panelVersion":"1.0.2","commit":"0e9a301","updateAvailable":false}`；19 张表 |
 
 ## 换名以外的行为差异（单列，不与本次改动混在一起）
 
@@ -320,6 +324,7 @@
 | 12 | `docker-compose-v4/v6.yml` 给 `frontend` 补 healthcheck | 原来 frontend 无 healthcheck，`docker ps` 只显示 `Up` 不显示 `(healthy)`，三服务健康状态不可观测。探活必须写 `127.0.0.1` 而非 `localhost` —— 容器内 `localhost` 先解析到 `::1`，而 nginx 只监听 `0.0.0.0:80`，用 localhost 会永远 `Connection refused`（已实测） | 已改，RA2 3/3 healthy |
 | 13 | `VERSION` 1.0.1 → 1.0.2（同步 `PANEL_VERSION`、前端 `VERSION`/`APP_VERSION`） | release 资产由 CI 在打 tag 时上传，**不随 main 自动更新**。1.0.1 的资产停在修复之前，从 release 页直接下脚本的人会拿到无 `chmod 644`、无端口去重的版本。版本号必须跟内容走，所以 bump 而不是覆盖旧 tag | 已发 1.0.2，资产与 main 逐字一致 |
 | 14 | RA2 默认口令改为随机值 | 面板默认 `admin_user/admin_user` 且公网 6367 可直接访问。测试实例留在公网等于开放后台 | 已改；口令在 `/root/ncm-test/ADMIN_PASSWORD`（600） |
+| 15 | `install_panel` 在 `up -d` 前补显式 `$DOCKER_CMD pull` | 该步标题一直写着「拉取镜像并启动服务」，实际直接 `up -d`；而 `up -d` 在本地已有同名 tag 时不查 registry，上面那句 `down -v` 又不带 `--rmi`（镜像留着）。于是**重装会用旧 `:latest` 原样再起一遍**，现象是「装完没报错、版本却没变」。`update_panel` 本来就有 pull（L606），只有 install 路径漏了 | 已改；伪造过期 tag 后跑完整安装可自愈 |
 
 
 ## 后续项 / 阻塞
@@ -335,4 +340,4 @@
 8. ~~客户端下载链接未验证~~ → **已验证**。`https://github.com/sylanxp/NCM/releases` 返回 **200**。仍用列表页而非 `releases/latest`（节点 gost 发版会顶掉 latest）。
 9. **`TestUDPServiceSwitch` 在 Windows 失败**：既有问题（HEAD 原样复现），与本次改动无关，按约束未修。
 10. **RA2 测试实例仍在运行**（1.0.2，占用 6367/6368，目录 `/root/ncm-test`）。默认口令已改为随机值，存 `/root/ncm-test/ADMIN_PASSWORD`（600，未进对话）。留作演示可保留；不需要时在 `/root/ncm-test` 执行 `docker compose down -v`。
-11. **`:latest` 本地已存在时 `compose up` 不自动重拉**（Docker 默认行为，TMS 时代同样如此）。RA2 实测：重装后 `panelVersion` 仍报 1.0.1；显式 `docker pull` + `up -d --force-recreate` 才变 1.0.2。既有行为未改动，但升级场景需注意。
+11. ~~`:latest` 本地已存在时 `compose up` 不自动重拉~~ → **已修复**。`update_panel` 原本就有显式 `pull`（L606），漏的是 `install_panel`；已在该路径 `up -d` 前补 `$DOCKER_CMD pull`（失败退回本地镜像）。RA2 验法：把两个 `:latest` 伪造成 `mysql:5.7`（Id `4bc6bc96…`）后跑完整安装，装完 Id 恢复为 `b7f1aa21…` / `f23812db…`。
