@@ -12,6 +12,11 @@ on:
   # 首次运行(VERSION tag 不存在)仍会走 create-release —— 节点 install.sh 依赖该 release 里的 gost 二进制，
   # 不是副作用，是安装链路的必要产物。
   workflow_dispatch:
+    inputs:
+      assets_only:
+        description: '仅刷新 release 资产（跳过镜像与 gost 二进制构建）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -70,7 +75,7 @@ jobs:
   build-gost:
     name: Build & Compress GOST Binary
     needs: check-version
-    if: needs.check-version.outputs.should_build_gost == 'true'
+    if: needs.check-version.outputs.should_build_gost == 'true' && inputs.assets_only != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
@@ -132,6 +137,7 @@ jobs:
   build-vite:
     name: Build & Push Vite Frontend
     needs: check-version
+    if: inputs.assets_only != true
     # 镜像每次推 main 都重建::latest 必须始终等于 main 的代码。
     # 以前这里挂在 should_build 上(只有 VERSION 变了才建),导致 tag 一建好、
     # 后续所有提交都跳过构建 —— 重装面板拿到的还是旧镜像,前端改动全丢。
@@ -188,6 +194,7 @@ jobs:
   build-java:
     name: Build & Push Spring Boot Backend
     needs: check-version
+    if: inputs.assets_only != true
     # 同上:每次推 main 都重建,保证 :latest 是最新代码
     runs-on: ubuntu-latest
     steps:
@@ -255,7 +262,7 @@ jobs:
   create-release:
     name: Create Release and Tag
     needs: [check-version, build-gost, build-vite, build-java]
-    if: needs.check-version.outputs.should_build == 'true'
+    if: needs.check-version.outputs.should_build == 'true' && inputs.assets_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -325,7 +332,7 @@ jobs:
   update-release-gost:
     name: Update GOST Binaries in Release
     needs: [check-version, build-gost]
-    if: needs.check-version.outputs.should_build == 'false' && needs.check-version.outputs.should_build_gost == 'true'
+    if: needs.check-version.outputs.should_build == 'false' && needs.check-version.outputs.should_build_gost == 'true' && inputs.assets_only != true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -366,7 +373,7 @@ jobs:
   update-release-files:
     name: Update Release Files Only
     needs: check-version
-    if: needs.check-version.outputs.tag_exists == 'true' && needs.check-version.outputs.should_build == 'false' && needs.check-version.outputs.should_build_gost == 'false'
+    if: inputs.assets_only == true || (needs.check-version.outputs.tag_exists == 'true' && needs.check-version.outputs.should_build == 'false' && needs.check-version.outputs.should_build_gost == 'false')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -379,6 +386,13 @@ jobs:
         run: |
           VERSION="${{ needs.check-version.outputs.version }}"
           
+
+          # assets_only 模式允许 tag 不存在时也进这个 job(否则会静默跳过、看不出为什么没生效)，
+          # 这里显式拦一道并说清楚怎么办，比让人对着「全部 skipped」猜要好。
+          if ! gh release view "${VERSION}" >/dev/null 2>&1; then
+            echo "::error::release ${VERSION} 不存在，无法仅刷新资产。先打 tag（或 bump VERSION）再跑。"
+            exit 1
+          fi
           echo "📤 更新 Release ${VERSION} 中的脚本和配置文件..."
           
           # 上传安装脚本（覆盖）
