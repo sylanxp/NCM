@@ -27,9 +27,11 @@
 
 `Go module path` 分类 **0 命中** —— 见「保留」一节第 1 条。
 
-**额外改动（不在 190 行命中内）**：`go-gost/x/go.sum` +5 行、`go-gost/x/go.mod` +2 行 —— 补的是 `github.com/go-ole/go-ole` 与 `github.com/yusufpapurcu/wmi` 的缺失条目，让 `cd x && go build ./...` 从「HEAD 就失败」转为通过。**不是 module path 改名**，`module github.com/go-gost/x` 原样保留。
+**额外改动（不在 190 行命中内）**：
+- `go-gost/x/go.sum` +5 行 / `go-gost/x/go.mod` +2 行：补 `github.com/go-ole/go-ole` 与 `github.com/yusufpapurcu/wmi` 的缺失条目，让 `cd x && go build ./...` 从「HEAD 就失败」转为通过。**不是 module path 改名**，`module github.com/go-gost/x` 原样保留。
+- `tools/apply-branding.mjs`：find 侧基线对齐 sylanxp/NCM + 修 `ROOT` 百分号编码 + 修规则顺序（详见「换名以外的行为差异」第 7、8 条）。
 
-**最终改动面：27 文件**（25 个源码/配置 + `go.mod` + `go.sum`），`git diff --stat` = `+78 / −61`。
+**改动面**：代码/配置 **28 文件**（25 个上游地址替换 + `go.mod` + `go.sum` + `tools/apply-branding.mjs`），另有本文件作为审计记录。累计 `git diff --stat a68061e..HEAD` = **29 files changed, 403 insertions(+), 79 deletions(-)**。
 
 ## 明细
 
@@ -270,26 +272,45 @@
 | 三份 shell 脚本语法 | `bash -n install.sh / panel_install.sh / ncm-hybrid.sh` | **0 / 0 / 0** | 通过 |
 | `panel_install.sh` 干净目录 + 命令名 | 抽 `install_ncm_command()` 在 `/tmp/ncmtest` 实跑（`/usr/local/bin` 重定向） | **0** | `NAME_IS_NCM=yes` / `NAME_IS_TMS=no`，生成物 `bash -n` → `LAUNCHER_SYNTAX_OK`。**完整安装流程未跑**（需 root + Docker + 联网拉镜像） |
 | `is_ncm_compose` 守卫 | git bash 实跑：新 compose → `GUARD_RECOGNIZED_NEW`；外来 `nginx:alpine` → `GUARD_MISSED_FOREIGN` | **0** | 通过，新旧都识别、外来不误删 |
+| **CI push 触发** | `git push origin main` → run [47505601395](https://github.com/sylanxp/NCM/actions/runs/47505601395)（event=`push`, head=`14c204e`） | **0** | **success**。jobs：Check Version ✓ / Build & Compress GOST ✓ / Build & Push Vite ✓ / Build & Push Spring Boot ✓ / **Create Release and Tag ✓**；两个 update-release job skipped（tag 尚不存在，符合设计） |
+| **CI workflow_dispatch 手动单跑** | `gh workflow run 'Build and Push Images Based on Version' --ref main` → run [47506510134](https://github.com/sylanxp/NCM/actions/runs/47506510134) | **0** | **success**。jobs：Check Version ✓ / Vite ✓ / Backend ✓ / **GOST skipped** / **Create Release skipped** / Update Release Files Only ✓ —— tag 已存在时正确跳过发版，dispatch 只重建 `:latest` |
+| 镜像推送证据（日志原文） | `gh run view 47505601395 --log` | — | `pushing manifest for ghcr.io/sylanxp/ncm-frontend:latest@sha256:f4fb26a80b1b445e59d5ef9884421a56935dd6220ba6adcf9ca3c65b97e53aaa` / `:1.0.1@sha256:f4fb26a8…`；`pushing manifest for ghcr.io/sylanxp/ncm-backend:latest@sha256:a28678b955d4ab08d115bd992efa0f2303ef2e4fafb66a49e2b846b30aafb326` / `:1.0.1@sha256:a28678b9…` |
+| 包 tag + digest（API） | `gh api /user/packages/container/ncm-backend/versions` | **0** | `ncm-backend`：tags=`1.0.1,latest` digest=`sha256:a28678b955d4ab08d115bd992efa0f2303ef2e4fafb66a49e2b846b30aafb326`；`ncm-frontend`：tags=`1.0.1,latest` digest=`sha256:f4fb26a80b1b445e59d5ef9884421a56935dd6220ba6adcf9ca3c65b97e53aaa`。dispatch 后 `:latest` 更新为 backend `sha256:252dd76f…` / frontend `sha256:e447c233…` |
+| Release / tag 产物 | `gh release view 1.0.1` + `git ls-remote --tags origin` | **0** | tag `1.0.1 → 14c204e`；release 已 publish，7 个资产：`gost-amd64` 8,369,276 B、`gost-arm64` 6,848,356 B、`install.sh` 10,337 B、`panel_install.sh` 74,325 B、`docker-compose-v4.yml` 2,355 B、`docker-compose-v6.yml` 2,415 B、`gost.sql` 16,520 B。**`install.sh` 依赖的 `releases/latest/download/gost-*` 从此可解析** |
+| **匿名拉取镜像（模拟无登录的 compose up）** | `GET https://ghcr.io/token?scope=repository:sylanxp/ncm-backend:pull` | **403/401** | **失败**：token 端点 `{"code":"UNAUTHORIZED","message":"authentication required"}`，manifest 端点 401。两个包 `visibility=private`，而 `panel_install.sh` **无 `docker login` 步骤** → 干净机器上 `docker compose up` 会 `denied`。见「后续项 3」 |
+| `--brand` 当前品牌（NCM） | `node tools/apply-branding.mjs --config branding/ncm.json` | **0** | `(无改动)` / `0 个文件 / 0 处`，**0 个 SKIP** —— 证明 find 侧基线已与当前 sylanxp/NCM 命名对齐，且不再因路径编码而全量跳过 |
+| `--brand` 第三品牌（极光云） | `node tools/apply-branding.mjs --config branding/branding.example.json` | **0** | **24 文件 / 280 处，0 SKIP**。关键命中：`sylanxp/NCM -> yourorg/aurora-panel`（9 处）、`https://github.com/sylanxp/NCM/releases -> https://aurora.example.com/download`（4 处）、`/opt/ncm -> /opt/aurora`、`NCM_ -> AURORA_`、`\bncm\b -> aurora`、`ncm_ -> aurora_`；**无 `sylanxp/极光云` 污染** |
+| `docker compose -f docker-compose-v4/v6.yml config` | **未执行** | — | **本机无任何 Docker 二进制**：`Get-Command docker` 空、`C:\Program Files\Docker` 空目录、全盘 `docker*.exe` 无命中、WSL 调用 180s 无响应被 kill。不用替代方案冒充 |
+| `docker compose up -d` + healthy + 前端页面 + 版本接口 | **未执行** | — | 同上，无 Docker；且即便有，当前 private 包会先被 401 挡住 |
+| 完整 `panel_install.sh`（root + Docker + 联网） | **未执行** | — | 本机非 root Linux、无 Docker。只验证了语法 / 命令生成 / 守卫三段 |
 
 ## 换名以外的行为差异（单列，不与本次改动混在一起）
 
 | # | 差异 | 影响 | 现状 |
 |---|---|---|---|
-| 1 | 镜像从 `ghcr.io/teminuosi/*` 改为 `ghcr.io/sylanxp/ncm-*` | **v4/v6 compose 会 404，直到 CI 首次推送自有镜像**。`docker-build.yml` 已同步改推送目标，但推送需要 `sylanxp` 账号的 `write:packages` 权限 | 已改，未跑 CI |
+| 1 | 镜像从 `ghcr.io/teminuosi/*` 改为 `ghcr.io/sylanxp/ncm-*` | 历史失败根因已定位：旧 run `47073398865` 报 `denied: permission_denied: The requested installation does not exist`（推 teminuosi 命名空间）。改到 sylanxp 后推送成功 | **已解决**：run 47505601395 / 47506510134 全绿，`:latest` + `:1.0.1` 均在 ghcr |
 | 2 | 客户端下载链接从博客页 `3yuedaohang.com/tms-download.html` 改为 GitHub `releases` 列表页 | 指向位置变了，用户需自己挑安装包；原博客页按云端配置动态拼地址的能力丢失 | 已改，未验证线上跳转 |
 | 3 | `panel_install.sh` 的下载源改为 `raw.githubusercontent.com/sylanxp/NCM/main/*` | 依赖该仓 `main` 分支上确实存在 `docker-compose-v4.yml`/`v6.yml`/`gost.sql`/`panel_install.sh` 四个文件（**已在本仓确认存在**） | 已改，未做真实网络拉取 |
 | 4 | `TMS_BUILD_*` → `NCM_BUILD_*` | 旧镜像里的环境变量名不再被新代码读取；**面板自更新后第一次启动会显示 commit=dev**，直到用新 Dockerfile 重建镜像 | 已改，写入端+读取端同步 |
 | 5 | `TMS_ALLOW_ULA_V6` → `NCM_ALLOW_ULA_V6` | 若有人在部署机上显式 `export TMS_ALLOW_ULA_V6=1`，改名后失效（该变量仅测试用，面板/客户端均未写入） | 已改，读取端+测试端同步 |
 | 6 | `vite-frontend/package.json` `name: flux-panel` → `ncm-panel` | 仅 npm 包名，不影响构建产物 | 已改 |
+| 7 | `tools/apply-branding.mjs` 的 `ROOT` 从 `new URL(import.meta.url).pathname` 改为 `fileURLToPath` | 原写法是**百分号编码**的，路径含空格/中文时所有 `fs.existsSync` 失败 → 工具静默报「0 处」。改前在 `D:\AI Tools\DSHwork\逆向\...` 下 25 个文件全部 SKIP | 已改，实测 0 SKIP |
+| 8 | `tools/apply-branding.mjs` 规则顺序：站点/仓库/下载页三条前移到「产品名」之前 | 仓库名 `NCM` 与产品名是同一个串。若先跑产品名，`sylanxp/NCM` 会变成 `sylanxp/<产品名>`，仓库地址规则从此**永远匹配不到**（原 TMS 时代不冲突是因为 `Teminuosi/Tms` 与 `TMS` 大小写不同） | 已改，实测仓库规则命中 9 处 |
 
 
 ## 后续项 / 阻塞
 
-1. ~~`cd x && go build ./...` 失败~~ → **本轮已解决**。补了 `go-gost/x/go.sum` 5 行（`go-ole` ×2、`yusufpapurcu/wmi` ×2、`x/sys@2019` ×1）和 `go-gost/x/go.mod` 2 行（两个 `// indirect` require）。`go build ./...`、`go vet ./...`、`go mod verify` 均通过。**根因是既有缺陷**（HEAD a68061e 原样复现），本次只是补齐，未改任何 `x/` 协议实现。
-2. **Docker 侧完全未验证**：本机无 Docker CLI/Desktop，`docker compose config`、镜像构建、容器启动都没跑。**v4/v6 compose 现在会 404，直到 CI 首次把镜像推到 `ghcr.io/sylanxp/*`** —— 见「换名以外的行为差异」第 1 条。
-3. **CI 未触发**：`docker-build.yml` / `release-gost.yml` / `build-client.yml` 均未跑；`ghcr.io/sylanxp/*` 是否存在取决于首次推送（需 `write:packages`）。
-4. **完整 `panel_install.sh` 未跑**：需 root + Docker + 联网拉镜像；只验证了语法、命令生成、守卫判定三段。
-5. **`tools/apply-branding.mjs` 基线已过期**：`find` 侧写死 `Teminuosi/Tms`、`/opt/tms`、`TMS_`、`tms-backend`、`tms-download.html`。面板正文改成 `sylanxp/NCM` 后再跑 `--brand` 会**匹配不到、静默不替换**。不在 7 类待改点内，未动。
-6. **android/iOS 的 `com.flux` / flux target 保留**：`applicationId` 变更等于换新应用身份、破坏已装用户升级，`NOTICE.md` 声明移动端不换皮，本机也无 Xcode/Android SDK 可验证。理由逐条在「保留」列。
-7. **客户端下载链接**：已改用 `https://github.com/sylanxp/NCM/releases` 列表页（`releases/latest` 会被 gost 节点发版顶掉）；**线上跳转未验证**。
-8. **`TestUDPServiceSwitch` 在 Windows 失败**：既有问题（HEAD 原样复现），与本次改动无关，未修。
+1. ~~`cd x && go build ./...` 失败~~ → **已解决**。补 `go-gost/x/go.sum` 5 行 + `go-gost/x/go.mod` 2 行（`go-ole`、`yusufpapurcu/wmi`）。根因是既有缺陷（HEAD a68061e 原样复现），未改任何 `x/` 协议实现。
+2. ~~CI 未触发 / 镜像不存在~~ → **已解决**。push 与 workflow_dispatch 两条路径均 success，`:latest` 与 `:1.0.1` 双 tag 已推上 ghcr，release 1.0.1 的 7 个资产齐备（含 `install.sh` 依赖的 `gost-amd64`/`gost-arm64`）。
+3. **【硬阻塞】ghcr 两个包是 `private`，匿名拉不到** —— 与 Docker 缺失相互独立，是「能部署」的第二个卡点。
+   - 证据：`GET https://ghcr.io/token?scope=repository:sylanxp/ncm-backend:pull` → `{"code":"UNAUTHORIZED","message":"authentication required"}`；manifest 端点 401。
+   - 而 `panel_install.sh` **没有 `docker login` 步骤**（全文 grep `docker login` 0 命中），干净 VPS 上 `docker compose up` 必然 `denied`。
+   - 尝试改可见性失败：`gh api -X PATCH /user/packages/container/ncm-backend`（表单体与 JSON 体都试过）→ **404 Not Found**。当前 token scopes = `admin:repo_hook, delete:packages, gist, read:org, read:user, repo, workflow, write:packages`，**缺 `read:packages`**（GitHub 的「Update a package」要求 `read:packages` + `write:packages` 同时具备）。
+   - 解除方式（二选一，都需你操作）：① 网页 `Settings → Packages` 把 `ncm-backend` / `ncm-frontend` 改成 Public；② `gh auth refresh -h github.com -s read:packages` 后重跑 PATCH。
+   - 为什么不能用「在 `panel_install.sh` 里加 `docker login`」绕过：那要把 PAT 写进脚本，违反「凭据只走 .env / 秘密存储」的约束。
+4. **Docker 本地验证全部未执行** —— 本机无任何 Docker 二进制：`Get-Command docker` 空、`C:\Program Files\Docker` 为空目录、全盘 `docker*.exe` 无命中、WSL 调用 180s 无响应被 kill。因此以下四项一条都没跑，也不拿替代方案顶替：`docker compose -f docker-compose-v4.yml config`、`-f docker-compose-v6.yml config`、`up -d` 三服务 healthy、前端页面可访问 / 版本接口返回 `NCM_BUILD_*`。
+5. **完整 `panel_install.sh` 未跑** —— 本机非 root Linux 且无 Docker；即便环境具备，第 3 条也会先挡住镜像拉取。已验证的只有：`bash -n` 语法、`install_ncm_command()` 生成物名为 `ncm`、`is_ncm_compose` 守卫识别新装且不误删外来 compose。
+6. **版本接口的 `NCM_BUILD_*` 未做运行时验证** —— 依赖第 4 条的 `up -d`。代码层面写入端（`springboot-backend/Dockerfile:17,18`）与读取端（`VersionController.java:62,78`）已配对改名，`mvn package` 通过，但「接口真的返回 commit 而不是 dev」需要容器起来才能看。
+7. **android/iOS 的 `com.flux` / flux target 保留**：`applicationId` 变更等于换新应用身份、破坏已装用户升级；`NOTICE.md` 声明移动端不换皮；本机无 Xcode/Android SDK。理由逐条在「保留」列。
+8. **客户端下载链接线上跳转未验证**：已改用 `https://github.com/sylanxp/NCM/releases` 列表页（`releases/latest` 会被 gost 节点发版顶掉）。
+9. **`TestUDPServiceSwitch` 在 Windows 失败**：既有问题（HEAD 原样复现），与本次改动无关，按约束未修。
