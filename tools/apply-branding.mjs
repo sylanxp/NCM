@@ -12,8 +12,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..')
+// 用 fileURLToPath 而不是 new URL(...).pathname：后者是百分号编码的，
+// 路径含空格(AI Tools)或中文(逆向)时所有 fs.existsSync 都会失败 —— 表现就是「0 处、静默匹配不到」。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const WRITE = process.argv.includes('--write')
 const cfgIdx = process.argv.indexOf('--config')
 const cfgPath = cfgIdx > 0 ? process.argv[cfgIdx + 1] : path.join(ROOT, 'branding', 'branding.json')
@@ -57,29 +60,32 @@ const RULES = []
 const add = (name, find, to) => { if (to !== undefined && !isPlaceholder(to)) RULES.push({ name, find, to }) }
 const skip = []
 
-// 1) 安装目录（必须在裸 tms 之前）
-if (I.dir && I.dir !== '/opt/tms') add('安装目录', '/opt/tms', I.dir)
-// 1b) 内部标识符 tms_xxx（卷名 / 函数名 / localStorage key）——必须整体一致，否则升级脚本找不到旧卷
-if (I.command && I.command !== 'tms') add('内部标识符', 'tms_', I.command + '_')
+// 1) 安装目录（必须在裸 ncm 之前）
+if (I.dir && I.dir !== '/opt/ncm') add('安装目录', '/opt/ncm', I.dir)
+// 1b) 内部标识符 ncm_xxx（卷名 / 函数名 / localStorage key）——必须整体一致，否则升级脚本找不到旧卷
+if (I.command && I.command !== 'ncm') add('内部标识符', 'ncm_', I.command + '_')
 // 2) 环境变量前缀（必须保持 ASCII；bash 不认中文变量名）
-if (I.envPrefix && String(I.envPrefix).toUpperCase() !== 'TMS') {
+if (I.envPrefix && String(I.envPrefix).toUpperCase() !== 'NCM') {
   const p = String(I.envPrefix).toUpperCase()
   if (!/^[A-Z][A-Z0-9_]*$/.test(p)) throw new Error(`install.envPrefix 必须是 ASCII 大写标识符: ${p}`)
-  add('环境变量前缀', 'TMS_', p + '_')
+  add('环境变量前缀', 'NCM_', p + '_')
 }
 // 3) 镜像名
-if (I.imageBackend) add('后端镜像名', 'tms-backend', I.imageBackend)
-if (I.imageFrontend) add('前端镜像名', 'tms-frontend', I.imageFrontend)
-// 4) 命令名（裸 tms，含 tms-panel.sh / tms_caddy_data / tms update 这类）
-if (I.command && I.command !== 'tms') add('命令名', /\btms\b/g, I.command)
-// 5) 产品显示名
-if (P.name && P.name !== 'TMS') add('产品名', 'TMS', P.name)
-// 6) 站点 / 仓库 / 下载地址（占位未填则跳过）
+if (I.imageBackend && I.imageBackend !== 'ncm-backend') add('后端镜像名', 'ncm-backend', I.imageBackend)
+if (I.imageFrontend && I.imageFrontend !== 'ncm-frontend') add('前端镜像名', 'ncm-frontend', I.imageFrontend)
+// 4) 站点 / 仓库 / 下载地址（占位未填则跳过）
+//    【必须排在产品名之前】仓库名 NCM 与产品名是同一个串：先换产品名会把 sylanxp/NCM 变成
+//    sylanxp/<产品名>，仓库地址规则就再也匹配不到 —— 正是「静默不替换」。
+//    下载页 URL 又包含仓库串，所以三者内部按「长的在前」排：下载页 -> 仓库 -> 站点。
 if (P.siteHost && P.siteHost !== '3yuedaohang.com') add('站点域名', '3yuedaohang.com', P.siteHost)
-if (P.repo && P.repo !== 'Teminuosi/Tms') add('仓库地址', 'Teminuosi/Tms', P.repo)
-if (P.clientDownloadUrl && P.clientDownloadUrl !== 'https://3yuedaohang.com/tms-download.html?ref=panel') {
-  add('客户端下载页', 'https://3yuedaohang.com/tms-download.html?ref=panel', P.clientDownloadUrl)
+if (P.clientDownloadUrl && P.clientDownloadUrl !== 'https://github.com/sylanxp/NCM/releases') {
+  add('客户端下载页', 'https://github.com/sylanxp/NCM/releases', P.clientDownloadUrl)
 }
+if (P.repo && P.repo !== 'sylanxp/NCM') add('仓库地址', 'sylanxp/NCM', P.repo)
+// 5) 命令名（裸 ncm，含 ncm-panel.sh / ncm_caddy_data / ncm update 这类）
+if (I.command && I.command !== 'ncm') add('命令名', /\bncm\b/g, I.command)
+// 6) 产品显示名
+if (P.name && P.name !== 'NCM') add('产品名', 'NCM', P.name)
 if (isPlaceholder(P.siteHost)) skip.push('站点域名（SITE_DOMAIN 未填）')
 if (isPlaceholder(P.repo)) skip.push('仓库地址（REPO 未填）')
 if (isPlaceholder(P.clientDownloadUrl)) skip.push('客户端下载页（DOWNLOAD_URL 未填）')
@@ -109,7 +115,9 @@ const NO_GATE = []
 
 // ── 执行 ───────────────────────────────────────────────────────────────
 // 受保护的字符串：先换成哨兵，跑完规则再换回来（这些是线上地址的一部分，改名就断链）
-const PROTECT = ['tms-download']
+// 旧版这里保护过 'tms-download'（博客下载页的路径片段）。该串已随下载页迁到 GitHub Releases 消失，
+// 现在的 releases URL 需要参与「仓库地址」改名，不能整体保护，故留空但保留机制。
+const PROTECT = []
 const SENT = '__NCM_KEEP_'
 let totalHits = 0
 let touchedFiles = 0

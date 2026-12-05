@@ -12,17 +12,22 @@ export LC_ALL=C
 # 确实需要 Docker 内部 IPv6 的,安装时加 NCM_IPV6=1 开启。
 NCM_IPV6="${NCM_IPV6:-0}"
 
+NCM_OWNER="${NCM_OWNER:-sylanxp}"
+NCM_REPO="${NCM_REPO:-NCM}"
+NCM_BRANCH="${NCM_BRANCH:-main}"
+NCM_RAW_BASE="https://raw.githubusercontent.com/${NCM_OWNER}/${NCM_REPO}/${NCM_BRANCH}"
+
 # 全局下载地址配置
 # 【必须用 raw main,别用 releases/latest】:
 # 节点的 gost 是按 gost-vN 单独发版的,一发版 GitHub 的 "latest release" 就会指向它,
 # 而那个 release 里没有 compose 和 gost.sql —— 于是这里会下到 9 字节的 "Not Found",
 # 把 docker-compose.yml 覆盖成垃圾、面板直接起不来(踩过)。
 # raw main 永远是仓库当前内容,不受发版影响。
-DOCKER_COMPOSEV4_URL="https://raw.githubusercontent.com/Teminuosi/Tms/main/docker-compose-v4.yml"
-DOCKER_COMPOSEV6_URL="https://raw.githubusercontent.com/Teminuosi/Tms/main/docker-compose-v6.yml"
-GOST_SQL_URL="https://raw.githubusercontent.com/Teminuosi/Tms/main/gost.sql"
+DOCKER_COMPOSEV4_URL="${NCM_RAW_BASE}/docker-compose-v4.yml"
+DOCKER_COMPOSEV6_URL="${NCM_RAW_BASE}/docker-compose-v6.yml"
+GOST_SQL_URL="${NCM_RAW_BASE}/gost.sql"
 # 管理脚本自身的 raw 地址(curl|bash 场景下 ncm 命令的兜底下载源)
-PANEL_INSTALL_RAW_URL="https://raw.githubusercontent.com/Teminuosi/Tms/main/panel_install.sh"
+PANEL_INSTALL_RAW_URL="${NCM_RAW_BASE}/panel_install.sh"
 
 COUNTRY=$(curl -s --max-time 5 https://ipinfo.io/country || true)
 if [ "$COUNTRY" = "CN" ]; then
@@ -240,7 +245,7 @@ print_access_box() {
   echo ""
   echo "  ──────────────────────────────────────────────────────"
   echo "    管理面板 :  输入  ncm  (更新/卸载/彻底清理/查看状态)"
-  echo "    项目地址 :  https://github.com/Teminuosi/Tms"
+  echo "    项目地址 :  https://github.com/${NCM_OWNER}/${NCM_REPO}"
   echo "  ──────────────────────────────────────────────────────"
   echo ""
 }
@@ -330,7 +335,7 @@ show_access_info() {
 # purge 里的 `down -v --rmi all` 和 `rm .env` 杀伤力很大,在别人的项目目录里
 # 跑一下能把人家的容器、数据卷、镜像连同 .env 一锅端 —— 认准了再动手。
 is_ncm_compose() {
-  [ -f docker-compose.yml ] && grep -q "teminuosi\|gost-mysql" docker-compose.yml
+  [ -f docker-compose.yml ] && grep -qi "${NCM_OWNER}/${NCM_REPO}\|gost-mysql" docker-compose.yml
 }
 
 purge_panel() {
@@ -365,7 +370,7 @@ purge_panel() {
     docker volume rm mysql_data backend_logs ncm_caddy_data ncm_caddy_config 2>/dev/null || true
     docker volume ls -q 2>/dev/null       | grep -E '(^|_)(mysql_data|backend_logs|ncm_caddy_data|ncm_caddy_config)$'       | xargs -r docker volume rm 2>/dev/null || true
     docker network rm gost-network 2>/dev/null || true
-    docker rmi -f ghcr.io/teminuosi/springboot-backend:latest ghcr.io/teminuosi/vite-frontend:latest mysql:5.7 2>/dev/null || true
+    docker rmi -f ghcr.io/${NCM_OWNER}/ncm-backend:latest ghcr.io/${NCM_OWNER}/ncm-frontend:latest mysql:5.7 2>/dev/null || true
     # 只清悬空镜像(不动其他应用),回收磁盘
     docker image prune -f 2>/dev/null || true
   fi

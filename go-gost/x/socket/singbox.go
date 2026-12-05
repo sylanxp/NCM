@@ -5,7 +5,7 @@ package socket
 //   1) 确保 sing-box 外部二进制已安装(没有则下载 v1.13.12,和 s-ui 同版);
 //   2) 写入面板生成的完整 sing-box 配置 JSON;
 //   3) 用 systemd 起/热重启 sing-box(自带崩溃重启,和 gost 同套路)。
-// sing-box 只在 127.0.0.1 监听,公网口由 gost 转发占用并限速(见 flux合体面板设计.md)。
+// sing-box 只在 127.0.0.1 监听,公网口由 gost 转发占用并限速(见 ncm合体面板设计.md)。
 
 import (
 	"archive/tar"
@@ -369,7 +369,7 @@ func stopSingbox() error {
 // ensureSingboxService 写入/更新 systemd 单元(带 Restart=on-failure 自愈)
 func ensureSingboxService() error {
 	unit := fmt.Sprintf(`[Unit]
-Description=sing-box (flux hybrid)
+Description=sing-box (ncm hybrid)
 After=network.target
 StartLimitIntervalSec=0
 

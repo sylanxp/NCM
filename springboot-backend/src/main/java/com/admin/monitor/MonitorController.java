@@ -147,7 +147,7 @@ public class MonitorController {
     @RequireRole
     @PostMapping("/settings/test")
     public R testTelegram() {
-        String err = alertService.sendTelegram("✅ TMS 告警测试:能收到这条,说明 Telegram 告警配置好了");
+        String err = alertService.sendTelegram("✅ NCM 告警测试:能收到这条,说明 Telegram 告警配置好了");
         return err == null ? R.ok() : R.err(err);
     }
 

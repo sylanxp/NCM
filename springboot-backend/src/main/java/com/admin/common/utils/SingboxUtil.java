@@ -222,7 +222,7 @@ public class SingboxUtil {
     /**
      * 分享链接里的主机名:IPv6 字面量要包方括号(vless://uuid@[2001:db8::1]:443),
      * 否则客户端把最后一段冒号当端口,解析成错的地址。IPv4 / 域名原样返回 —— 老链接一个字都不变。
-     * 粉丝反馈「v6 机器 TMS 出的节点不通、S-UI 的能通」(2026-10-28)。
+     * 粉丝反馈「v6 机器 NCM 出的节点不通、S-UI 的能通」(2026-10-28)。
      */
     public static String uriHost(String host) {
         if (host == null) return null;

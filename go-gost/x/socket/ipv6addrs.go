@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-// 不算「公网 IPv6」的段:ULA(可用 TMS_ALLOW_ULA_V6=1 放开,给测试用)、文档段、
+// 不算「公网 IPv6」的段:ULA(可用 NCM_ALLOW_ULA_V6=1 放开,给测试用)、文档段、
 // Cloudflare WARP(2a09:bac0::/29、2606:4700:110::/48 —— 装了 WARP 的机器出口是这个,外面连不进来)
 var ipv6ExcludedNets = mustCIDRs("2001:db8::/32", "2a09:bac0::/29", "2606:4700:110::/48")
 var ipv6ULANet = mustCIDRs("fc00::/7")[0]
@@ -29,7 +29,7 @@ func isUsableGlobalIPv6(ip net.IP) bool {
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
 		return false
 	}
-	if ipv6ULANet.Contains(ip) && os.Getenv("TMS_ALLOW_ULA_V6") != "1" {
+	if ipv6ULANet.Contains(ip) && os.Getenv("NCM_ALLOW_ULA_V6") != "1" {
 		return false
 	}
 	for _, n := range ipv6ExcludedNets {

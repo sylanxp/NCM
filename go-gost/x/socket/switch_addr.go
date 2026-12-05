@@ -157,7 +157,7 @@ func isDualStackAddr(addr string) (port string, ok bool) {
 
 // precheckIPv6Bind 试绑 [::]:p(Go 的 tcp6/udp6 会设 IPV6_V6ONLY,不和旧的 0.0.0.0:p 冲突),
 // 绑上立刻关。用来确认本机 IPv6 可用、端口在 v6 上没被别人占。
-// 只试这个服务自己的协议:TMS 的转发是同端口一对 _tcp / _udp 两个服务,
+// 只试这个服务自己的协议:NCM 的转发是同端口一对 _tcp / _udp 两个服务,
 // udp 服务若也去试绑 tcp6,会撞上刚切换完的兄弟 tcp 服务(Docker 实测)。
 func precheckIPv6Bind(port string, udp bool) error {
 	if b, err := os.ReadFile(disableIPv6Path); err == nil && strings.TrimSpace(string(b)) == "1" {

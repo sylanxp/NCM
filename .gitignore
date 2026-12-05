@@ -23,7 +23,7 @@ resources/app.asar*
 *.aar
 dist/
 build/
-# 理由：NCM-<ver>-portable-win-x64.zip / NCM-<ver>-setup.exe / app-64.7z / flux.ipa
+# 理由：NCM-<ver>-portable-win-x64.zip / NCM-<ver>-setup.exe / app-64.7z / NCM.ipa
 #       都是构建或分发产物；dist/ 是前端编译输出，只经 Release 附件交付。
 
 # ---- 2. 依赖与编译缓存 ----

@@ -475,7 +475,7 @@ func TestUDPServiceSwitch(t *testing.T) {
 	}
 	p := freePort(t)
 	be := startEcho(t)
-	// TMS 的转发是同端口一对 _tcp / _udp
+	// NCM 的转发是同端口一对 _tcp / _udp
 	setupService(t, "s_u_tcp", fmt.Sprintf("0.0.0.0:%d", p), be, "tcp", false)
 	setupService(t, "s_u_udp", fmt.Sprintf("0.0.0.0:%d", p), "127.0.0.1:9", "udp", false)
 	time.Sleep(100 * time.Millisecond)
@@ -521,14 +521,14 @@ func TestIPv6Filter(t *testing.T) {
 		"2606:4700:4700::1111": true,
 		"1.2.3.4":              false,
 	}
-	os.Unsetenv("TMS_ALLOW_ULA_V6")
+	os.Unsetenv("NCM_ALLOW_ULA_V6")
 	for s, want := range cases {
 		if got := isUsableGlobalIPv6(net.ParseIP(s)); got != want {
 			t.Errorf("%s: got %v want %v", s, got, want)
 		}
 	}
-	t.Setenv("TMS_ALLOW_ULA_V6", "1")
+	t.Setenv("NCM_ALLOW_ULA_V6", "1")
 	if !isUsableGlobalIPv6(net.ParseIP("fd00::5")) {
-		t.Error("ULA should be allowed with TMS_ALLOW_ULA_V6=1")
+		t.Error("ULA should be allowed with NCM_ALLOW_ULA_V6=1")
 	}
 }

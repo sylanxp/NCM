@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# 自有仓库坐标(改品牌 / 换 fork 只改这里,或用同名环境变量覆盖)
+NCM_OWNER="${NCM_OWNER:-sylanxp}"
+NCM_REPO="${NCM_REPO:-NCM}"
+
 # 获取系统架构
 get_architecture() {
     ARCH=$(uname -m)
@@ -19,7 +23,7 @@ get_architecture() {
 # 构建下载地址
 build_download_url() {
     local ARCH=$(get_architecture)
-    echo "https://github.com/Teminuosi/Tms/releases/latest/download/gost-${ARCH}"
+    echo "https://github.com/${NCM_OWNER}/${NCM_REPO}/releases/latest/download/gost-${ARCH}"
 }
 
 INSTALL_DIR="/etc/gost"

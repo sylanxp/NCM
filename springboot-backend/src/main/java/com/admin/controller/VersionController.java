@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * 版本信息 / 更新检查。
  *
- * TMS 的镜像 tag 固定是 :latest,没有语义化版本号可比,所以拿【构建时注入的 git commit】
+ * NCM 的镜像 tag 固定是 :latest,没有语义化版本号可比,所以拿【构建时注入的 git commit】
  * 跟 GitHub 上 main 分支的最新 commit 比 —— 不一样就是有新版本。
  * 构建 commit 由 CI 通过 Docker build-arg 注入(见 docker-build.yml 和 Dockerfile),
  * 本地跑没注入时是 "dev",这种情况一律不提示更新。
@@ -38,11 +38,11 @@ public class VersionController extends BaseController {
      * 注意查的是【最新一次构建成功的 workflow】,不是 main 的最新 commit。
      *
      * 用 commits/main 的话,push 完到 CI 构建完中间隔着几分钟,这段时间面板会提示
-     * "有更新",用户跑 tms update 却只能拉到旧镜像 —— 提示还一直挂着。
+     * "有更新",用户跑 ncm update 却只能拉到旧镜像 —— 提示还一直挂着。
      * 按构建成功的 head_sha 比,提示亮起来时镜像一定已经在 GHCR 上了。
      */
     private static final String RUNS_API =
-            "https://api.github.com/repos/Teminuosi/Tms/actions/runs"
+            "https://api.github.com/repos/sylanxp/NCM/actions/runs"
                     + "?branch=main&status=success&per_page=1";
 
     /** GitHub 未认证接口每小时每 IP 只有 60 次,而且国内机大概率连不上,查一次缓存 6 小时 */
@@ -59,7 +59,7 @@ public class VersionController extends BaseController {
         Map<String, Object> data = new HashMap<>();
         data.put("panelVersion", PANEL_VERSION);
         data.put("commit", current);
-        data.put("buildTime", System.getenv("TMS_BUILD_TIME"));
+        data.put("buildTime", System.getenv("NCM_BUILD_TIME"));
 
         String latest = latestCommit();
         data.put("latest", latest);
@@ -75,7 +75,7 @@ public class VersionController extends BaseController {
 
     /** 构建时注入的短 commit;本地开发没注入就是 dev */
     private String buildCommit() {
-        String c = System.getenv("TMS_BUILD_COMMIT");
+        String c = System.getenv("NCM_BUILD_COMMIT");
         if (c == null || c.trim().isEmpty()) {
             return "dev";
         }
@@ -99,7 +99,7 @@ public class VersionController extends BaseController {
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
             conn.setRequestProperty("Accept", "application/vnd.github+json");
-            conn.setRequestProperty("User-Agent", "TMS-Panel");
+            conn.setRequestProperty("User-Agent", "NCM-Panel");
 
             if (conn.getResponseCode() != 200) {
                 throw new RuntimeException("HTTP " + conn.getResponseCode());

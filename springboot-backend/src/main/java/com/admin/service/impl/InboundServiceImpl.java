@@ -2020,7 +2020,7 @@ public class InboundServiceImpl extends ServiceImpl<InboundMapper, Inbound> impl
                 .eq("in_node_id", nodeId).eq("type", TUNNEL_TYPE_PORT_FORWARD)
                 .eq("name", name).last("limit 1"));
         // 【IPv6 机器】默认监听 0.0.0.0,节点程序(gost)看到 0.0.0.0 就只开 IPv4 监听(go-gost/x/internal/net/net.go
-        // IsIPv4 → tcp4/udp4),只有 IPv6 的机器上客户端根本连不进来。粉丝反馈「v6 机器 TMS 的节点不通、
+        // IsIPv4 → tcp4/udp4),只有 IPv6 的机器上客户端根本连不进来。粉丝反馈「v6 机器 NCM 的节点不通、
         // S-UI 的能通」(S-UI 监听 ::)(2026-10-28)。
         // 只对「节点地址是 IPv6」的机器改成 [::](双栈):IPv4 机器一个字节都不变 —— 有的 VPS 关了 IPv6,
         // 那里绑 [::] 会失败,不能动老用户。IPv6 机器上原来就不通,改了不会影响正在用的人。
