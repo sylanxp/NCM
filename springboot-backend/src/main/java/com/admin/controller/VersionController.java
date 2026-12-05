@@ -32,7 +32,7 @@ import java.util.Map;
 public class VersionController extends BaseController {
 
     /** 面板大版本,跟 CI 里的 VERSION 对齐,只用于展示 */
-    private static final String PANEL_VERSION = "1.0.2";
+    private static final String PANEL_VERSION = "1.0.3";
 
     /**
      * 注意查的是【最新一次构建成功的 workflow】,不是 main 的最新 commit。
