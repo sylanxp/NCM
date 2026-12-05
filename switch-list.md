@@ -301,6 +301,10 @@
 | **1.0.2 端到端重装** | RA2 `bash ./panel_install.sh`（从 main 拉最新） | **0** | 端口 6366/6365 被旧容器占 → 自动改用 **6367 / 6368**（不是双双撞到 6367，**端口去重修复在真实冲突下生效**）；下载的 compose 含新 healthcheck；`gost.sql` 落盘即 `-rw-r--r--`；三服务 3/3 healthy |
 | 1.0.2 版本接口 | RA2 `POST /api/v1/version/info` | **200 code=0** | `{"buildTime":"2026-12-05T12:09:53Z","commit":"0e9a301","panelVersion":"1.0.2","updateAvailable":false}`；容器内 `NCM_BUILD_COMMIT=0e9a301` 一致 |
 | **默认口令加固** | RA2 `UPDATE user SET pwd=MD5(<随机>)` + 双向登录验证 | **0** | 旧口令 `admin_user` → `{"code":-1,"msg":"账号或密码错误"}`；新口令 → `code:0` + token。口令写入 `/root/ncm-test/ADMIN_PASSWORD`（`-rw-------`），未进对话 |
+| **`assets_only` 只刷资产** | `gh workflow run 'Build and Push Images Based on Version' -f assets_only=true` → run [47523784626](https://github.com/sylanxp/NCM/actions/runs/47523784626) | **0** | **success，25s**（完整 dispatch [47506510134](https://github.com/sylanxp/NCM/actions/runs/47506510134) 为 363s）。job 选择：`Check Version ✓` / `Update Release Files Only ✓`；`build-gost` / `build-vite` / `build-java` / `create-release` / `update-release-gost` **全部 skipped**。日志含 `ℹ️ Docker 镜像和 GOST 二进制未重新构建` |
+| 刷新后 digest 复核 | `gh api repos/sylanxp/NCM/releases/tags/1.0.2` | — | `updated_at=2026-12-05T13:13:18Z`；5 个文本资产 digest 仍全等于 main：`dd505a17`(v4) / `970e2ada`(v6) / `4e6416cf`(panel_install.sh, 76578 B) / `cc3ead14`(install.sh) / `9c4a3b27`(gost.sql) |
+| `assets_only` 守卫（tag 不存在） | 抽 `update-release-files` 的守卫块，stub `gh` 跑两个分支 | **0 / 1** | release 不存在 → `::error::release 9.9.9 不存在，无法仅刷新资产。先打 tag（或 bump VERSION）再跑。` 且 **exit 1**；release 存在 → 守卫放行 |
+| 既有自动刷新机制确认 | `gh run list` 查历史 | — | push `5b548e8`（pull 修复，**未带** `[skip ci]`）触发了 run 47519852742；因 tag 1.0.2 已存在，`update-release-files` 自动执行，release `updated_at` 由 12:14:20Z 变为 **12:29:05Z** —— 证明「push 即自动刷资产」本来就成立，`assets_only` 补的是「不想重建镜像时也能刷」 |
 | **`install_panel` 补 pull（发现并修复）** | RA2 造 stale：`docker tag mysql:5.7 ghcr.io/sylanxp/ncm-{backend,frontend}:latest` → 两个 tag 的 Id 变成 `sha256:4bc6bc96…`（mysql） | — | 复现「装了没变」的成因：修前 `install_panel` 不 pull，`up -d` 会直接拿这两个 mysql 镜像起容器 |
 | 同上：pull 自愈 | RA2 `docker compose --env-file .env pull`（即新增步骤的等价命令） | **0** | `ncm-backend Pulled` / `ncm-frontend Pulled`；Id 恢复 `b7f1aa21…` / `f23812db…` |
 | 同上：端到端 | RA2 伪造过期 tag 后跑完整 `bash ./panel_install.sh`（不人工干预） | **0** | 装完镜像 Id = `b7f1aa21…` / `f23812db…`（**不是** mysql 的 `4bc6bc96…`），三容器正常起来。若无此修复，容器会由 mysql 镜像创建并起不来 |
@@ -325,6 +329,7 @@
 | 13 | `VERSION` 1.0.1 → 1.0.2（同步 `PANEL_VERSION`、前端 `VERSION`/`APP_VERSION`） | release 资产由 CI 在打 tag 时上传，**不随 main 自动更新**。1.0.1 的资产停在修复之前，从 release 页直接下脚本的人会拿到无 `chmod 644`、无端口去重的版本。版本号必须跟内容走，所以 bump 而不是覆盖旧 tag | 已发 1.0.2，资产与 main 逐字一致 |
 | 14 | RA2 默认口令改为随机值 | 面板默认 `admin_user/admin_user` 且公网 6367 可直接访问。测试实例留在公网等于开放后台 | 已改；口令在 `/root/ncm-test/ADMIN_PASSWORD`（600） |
 | 15 | `install_panel` 在 `up -d` 前补显式 `$DOCKER_CMD pull` | 该步标题一直写着「拉取镜像并启动服务」，实际直接 `up -d`；而 `up -d` 在本地已有同名 tag 时不查 registry，上面那句 `down -v` 又不带 `--rmi`（镜像留着）。于是**重装会用旧 `:latest` 原样再起一遍**，现象是「装完没报错、版本却没变」。`update_panel` 本来就有 pull（L606），只有 install 路径漏了 | 已改；伪造过期 tag 后跑完整安装可自愈 |
+| 16 | `docker-build.yml` 的 `workflow_dispatch` 新增 `assets_only`（boolean，默认 false） | VERSION 没变、只改了安装脚本或 compose 时，release 资产会停在旧内容。以前要么 bump 版本号，要么等下次 push 触发 `update-release-files`；现在可以手动只刷资产。`assets_only=true` 时 `build-gost`/`build-vite`/`build-java`/`create-release`/`update-release-gost` 全部跳过，只跑 `check-version` + `update-release-files`。另加 release 存在性守卫：tag 不存在时报 `::error::` 并 exit 1，而不是静默 skipped | 已加并实测，25s vs 363s |
 
 
 ## 后续项 / 阻塞
