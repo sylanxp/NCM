@@ -494,6 +494,19 @@ EOF
   docker volume rm mysql_data backend_logs >/dev/null 2>&1 || true
   echo "      ✔ 完成"
 
+  # 镜像若是 private(GHCR 新建包默认就是 private),这一步必须先登录,否则 compose up 会
+  # 报 denied: unauthorized —— 而且现象是三个容器一个都起不来,很难看出是认证问题。
+  # 凭据只从环境变量读,绝不写进脚本:GHCR_USER 缺省取 NCM_OWNER,GHCR_TOKEN 留空则整段跳过
+  # (包是 public 时不需要)。例:GHCR_TOKEN=$(cat ~/.ghcr-pat) ./panel_install.sh
+  if [ -n "${GHCR_TOKEN:-}" ]; then
+    echo "🔐 登录 GHCR(私有镜像)..."
+    if ! printf "%s" "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER:-$NCM_OWNER}" --password-stdin >/dev/null 2>&1; then
+      echo "      ✘ GHCR 登录失败:确认 GHCR_USER / GHCR_TOKEN 有效,且该 token 带 read:packages"
+      exit 1
+    fi
+    echo "      ✔ 已登录 ghcr.io"
+  fi
+
   echo "[3/4] 拉取镜像并启动服务(首次约 1-3 分钟,请耐心等待)..."
   # 进度条太吵会把最后的访问信息刷走,这里只留结果;失败时再把日志打出来
   if ! $DOCKER_CMD up -d >/tmp/ncm_up.log 2>&1; then
