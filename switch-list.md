@@ -1,4 +1,4 @@
-# switch-list — 上游依赖来源切换全集
+﻿# switch-list — 上游依赖来源切换全集
 
 > **口径**：全仓 `Get-ChildItem -Recurse`，排除 `.git/` 与二进制（`.png/.webp/.ico/.ipa/.apk/.jar/.ttc/.jpg/.xuserstate/.plist/.xcscheme`）。
 > **匹配大小写敏感**（`Select-String -CaseSensitive`）。上一轮用默认不区分大小写，把 `getMsg` / `timeoutMs` / `clientMsg` 误判成 `Tms`（190 → 149），本表已修正。
@@ -280,12 +280,21 @@
 | **匿名拉取镜像（模拟无登录的 compose up）** | `GET https://ghcr.io/token?scope=repository:sylanxp/ncm-backend:pull` | **403/401** | **失败**：token 端点 `{"code":"UNAUTHORIZED","message":"authentication required"}`，manifest 端点 401。两个包 `visibility=private`，而 `panel_install.sh` **无 `docker login` 步骤** → 干净机器上 `docker compose up` 会 `denied`。见「后续项 3」 |
 | `--brand` 当前品牌（NCM） | `node tools/apply-branding.mjs --config branding/ncm.json` | **0** | `(无改动)` / `0 个文件 / 0 处`，**0 个 SKIP** —— 证明 find 侧基线已与当前 sylanxp/NCM 命名对齐，且不再因路径编码而全量跳过 |
 | `--brand` 第三品牌（极光云） | `node tools/apply-branding.mjs --config branding/branding.example.json` | **0** | **24 文件 / 280 处，0 SKIP**。关键命中：`sylanxp/NCM -> yourorg/aurora-panel`（9 处）、`https://github.com/sylanxp/NCM/releases -> https://aurora.example.com/download`（4 处）、`/opt/ncm -> /opt/aurora`、`NCM_ -> AURORA_`、`\bncm\b -> aurora`、`ncm_ -> aurora_`；**无 `sylanxp/极光云` 污染** |
-| `docker compose -f docker-compose-v4/v6.yml config` | **未执行** | — | **本机无任何 Docker 二进制**：`Get-Command docker` 空、`C:\Program Files\Docker` 空目录、全盘 `docker*.exe` 无命中、WSL 调用 180s 无响应被 kill。不用替代方案冒充 |
-| `docker compose up -d` + healthy + 前端页面 + 版本接口 | **未执行** | — | 同上，无 Docker；且即便有，当前 private 包会先被 401 挡住 |
-| 完整 `panel_install.sh`（root + Docker + 联网） | **未执行** | — | 本机非 root Linux、无 Docker。只验证了语法 / 命令生成 / 守卫三段 |
+| `docker compose -f docker-compose-v4/v6.yml config` | RA2 实机：`docker compose --env-file .env -f docker-compose-v{4,6}.yml config -q` | **0 / 0** | **通过**。Docker 29.10.1（Debian 13 trixie）。解析后镜像 = `mysql:5.7` / `ghcr.io/sylanxp/ncm-backend:latest` / `ghcr.io/sylanxp/ncm-frontend:latest`，`grep -i teminuosi` **0 命中**；端口 6365/6366 正确 |
+| `docker compose up -d` 三服务 healthy | RA2：`panel_install.sh` 内 `docker compose up -d` | **0** | **通过**。`vite-frontend` / `springboot-backend` / `gost-mysql` 全部 `(healthy)`，10s 内 3/3；6365/6366 监听 |
+| 完整 `panel_install.sh`（root + Docker + 联网） | RA2：`NCM_BRANCH=a9b225b bash ./panel_install.sh` | **0** | **通过**。[1/4] 下载配置 ✔　[2/4] 清理 ✔　[3/4] 三容器启动 ✔　[4/4] 后端地址 107.148.215.42:6365 ✔；生成 `/usr/local/bin/ncm`（417 B）与 `ncm-panel.sh`（75,909 B） |
 | **改包可见性（PAT）** | `gh api -X PATCH /user/packages/container/ncm-backend --input {"visibility":"public"}` | **1** | **404 Not Found**。表单体与 JSON 体都试过；对照 `GET /user/packages/container/ncm-backend` = 200。token scopes 缺 `read:packages` |
 | **改包可见性（CI 的 GITHUB_TOKEN）** | run [47509771381](https://github.com/sylanxp/NCM/actions/runs/47509771381) 的 `Ensure ncm-* is publicly pullable` step | **0（continue-on-error）** | **同样 404**：`gh: Not Found (HTTP 404)` → `::warning::PATCH visibility 失败` → 回读 `ncm-backend visibility = private` / `ncm-frontend visibility = private`。两套独立凭据均失败，确认不是单个 token 的问题 |
 | **可选 GHCR 登录（三分支）** | 抽出 `panel_install.sh` 的登录块，用 stub `docker()` 跑三种场景 | **0 / 0 / 0** | ① `GHCR_TOKEN` 未设 → 整段跳过，**零 docker 调用**；② 已设 + 登录成功 → `🔐 登录 GHCR(私有镜像)...` / `✔ 已登录 ghcr.io`；③ 已设 + 登录失败 → `✘ GHCR 登录失败:…带 read:packages` 并 **exit 1** |
+| 仓库可见性切换 | `gh repo edit sylanxp/NCM --visibility public` | **0** | `{"isPrivate":false,"visibility":"PUBLIC"}`。此前 PRIVATE 导致 raw / releases / ghcr **三条分发腿同时 404/401** |
+| raw 分发（公开后） | 本地 + RA2 双端 `curl -fsSL raw.githubusercontent.com/sylanxp/NCM/main/<f>` | **0** | 5 个文件全 **HTTP 200**：compose-v4 2355 B、v6 2415 B、gost.sql 16520 B、panel_install.sh 75130 B、install.sh 10337 B |
+| 分发内容一致性 | RA2 `sha256sum` vs 本地 git blob | — | v4 `57882dfd…`、v6 `50307fa2…`、gost.sql `9c4a3b27…` —— **逐字节相同** |
+| 前端页面 | RA2 `curl http://107.148.215.42:6366/` | **200** | `size=4821`，`<title>NCM</title>`（公网可达） |
+| **版本接口 build 信息** | RA2 `POST /api/v1/version/info`（`Authorization: <裸 token>`，经 6365 直连与 6366 反代各一次） | **200 code=0** | `{"buildTime":"2026-12-05T10:31:48Z","commit":"cc211b2","panelVersion":"1.0.1","latest":"04c4816"}`。与容器内 `NCM_BUILD_COMMIT=cc211b2` / `NCM_BUILD_TIME=2026-12-05T10:31:48Z` **完全一致**，确认读的是 `NCM_*` 而非 `TMS_*` |
+| 数据库初始化 | RA2 `SHOW TABLES`（从容器环境取库名） | — | **19 张表**全部导入（`user`/`forward`/`inbound`/`inbound_line`/`inbound_user`/`landing`/`node`/`speed_limit`/`statistics_flow`/`tunnel`/`user_tunnel`/`vite_config` 等）+ 后端自建 7 张 `monitor_*`/`auto_pause_skip`/`user_node_name`；`user` 表有 `admin_user` 行；`vite_config.app_name = NCM` |
+| 登录 | RA2 `POST /api/v1/user/login` `{"username":"admin_user","password":"admin_user"}` | **200 code=0** | 返回 `role_id:0`、`requirePasswordChange:true`、JWT token |
+| `is_ncm_compose` 守卫（真机） | 从 `/usr/local/bin/ncm-panel.sh` 抽出函数，在真实安装目录与外来目录各跑一次 | **0** | 真实目录（compose 含 `ghcr.io/sylanxp/ncm-*`）→ **RECOGNIZED**；`/tmp/foreign` 的 `nginx:alpine` compose → **MISSED（正确，不误删）** |
+| `ncm` 命令 | RA2 `/usr/local/bin/ncm status` | **0** | 输出三容器 `Up … (healthy)` 与端口映射；`bash -n /usr/local/bin/ncm` 通过 |
 
 ## 换名以外的行为差异（单列，不与本次改动混在一起）
 
@@ -300,21 +309,21 @@
 | 7 | `tools/apply-branding.mjs` 的 `ROOT` 从 `new URL(import.meta.url).pathname` 改为 `fileURLToPath` | 原写法是**百分号编码**的，路径含空格/中文时所有 `fs.existsSync` 失败 → 工具静默报「0 处」。改前在 `D:\AI Tools\DSHwork\逆向\...` 下 25 个文件全部 SKIP | 已改，实测 0 SKIP |
 | 8 | `tools/apply-branding.mjs` 规则顺序：站点/仓库/下载页三条前移到「产品名」之前 | 仓库名 `NCM` 与产品名是同一个串。若先跑产品名，`sylanxp/NCM` 会变成 `sylanxp/<产品名>`，仓库地址规则从此**永远匹配不到**（原 TMS 时代不冲突是因为 `Teminuosi/Tms` 与 `TMS` 大小写不同） | 已改，实测仓库规则命中 9 处 |
 | 9 | `panel_install.sh` 新增**可选** GHCR 登录（`GHCR_USER` / `GHCR_TOKEN`） | 包为 public 时零影响（`GHCR_TOKEN` 空即跳过）；包为 private 时靠它才能 `compose up`。凭据只从环境变量读，不落仓库、不进命令行 | 已改，三分支实测 |
+| 10 | `panel_install.sh` 下载 `gost.sql` 后 `chmod 644` | 该文件由 mysql 容器里的 **mysql 用户（非 root）** 读取。调用方 shell 若 `umask=077`（硬化 root shell 常见），下载即 600 → 容器内 `Permission denied` → 初始化 SQL 被**静默跳过**。现象极具迷惑性：三容器全 healthy、前端 200，但登录报「表不存在」 | RA2 真机复现并修复；修复后 19 张表全导入 |
+| 11 | `panel_install.sh` 端口分配去重 | 前后端各自独立调 `pick_free_port`，两次扫描互不知情。6365/6366 同时被占时双双收敛到同一空闲端口（RA2 实测都变成 6367）→ `Bind for 0.0.0.0:6367 failed: port is already allocated`，现场看着像面板装坏 | RA2 真机复现并修复；修复后回到 6365/6366 |
+| 12 | `docker-compose-v4/v6.yml` 给 `frontend` 补 healthcheck | 原来 frontend 无 healthcheck，`docker ps` 只显示 `Up` 不显示 `(healthy)`，三服务健康状态不可观测。探活必须写 `127.0.0.1` 而非 `localhost` —— 容器内 `localhost` 先解析到 `::1`，而 nginx 只监听 `0.0.0.0:80`，用 localhost 会永远 `Connection refused`（已实测） | 已改，RA2 3/3 healthy |
 
 
 ## 后续项 / 阻塞
 
-1. ~~`cd x && go build ./...` 失败~~ → **已解决**。补 `go-gost/x/go.sum` 5 行 + `go-gost/x/go.mod` 2 行（`go-ole`、`yusufpapurcu/wmi`）。根因是既有缺陷（HEAD a68061e 原样复现），未改任何 `x/` 协议实现。
-2. ~~CI 未触发 / 镜像不存在~~ → **已解决**。push 与 workflow_dispatch 两条路径均 success，`:latest` 与 `:1.0.1` 双 tag 已推上 ghcr，release 1.0.1 的 7 个资产齐备（含 `install.sh` 依赖的 `gost-amd64`/`gost-arm64`）。
-3. **ghcr 两个包仍是 `private`，匿名拉不到 —— 已给 workaround，但仍建议改成 public**
-   - 证据：`GET https://ghcr.io/token?scope=repository:sylanxp/ncm-backend:pull` → `{"code":"UNAUTHORIZED","message":"authentication required"}`；manifest 端点 401；`visibility=private`。
-   - **两条独立路径都改不动**：① 本地 PAT（`gh api -X PATCH …`，表单体/JSON 体）→ 404；② CI 里用 `GITHUB_TOKEN`（`permissions.packages: write`）→ 同样 404（run 47509771381）。本地两个 PAT 的 scopes 均为 `admin:repo_hook, delete:packages, gist, read:org, read:user, repo, workflow, write:packages`，**都缺 `read:packages`**。
-   - **workaround 已落地**：`panel_install.sh` 支持 `GHCR_TOKEN`（+ 可选 `GHCR_USER`）环境变量登录，为空则完全跳过。用法：`GHCR_TOKEN=$(cat ~/.ghcr-pat) ./panel_install.sh`。凭据不落仓库、不进命令行。
-   - **仍推荐改 public**：public 后安装脚本无需任何凭据，`install.sh` / `panel_install.sh` 的分发体验才和 TMS 时代一致。两种做法（都需你操作）：① 网页 `Settings → Packages` 把 `ncm-backend` / `ncm-frontend` 改成 Public；② `gh auth refresh -h github.com -s read:packages` 后我重跑 PATCH。
-   - 顺带说明：CI 里那两步 `Ensure ncm-* is publicly pullable` 保留了 —— 一旦 token 权限到位，它们会自动把包置为 public 并在日志里留下 visibility 回读；当前只会产出 `::warning::`，不阻断出包。
-4. **Docker 本地验证全部未执行** —— 本机无任何 Docker 二进制：`Get-Command docker` 空、`C:\Program Files\Docker` 为空目录、全盘 `docker*.exe` 无命中、WSL 调用 180s 无响应被 kill。因此以下四项一条都没跑，也不拿替代方案顶替：`docker compose -f docker-compose-v4.yml config`、`-f docker-compose-v6.yml config`、`up -d` 三服务 healthy、前端页面可访问 / 版本接口返回 `NCM_BUILD_*`。
-5. **完整 `panel_install.sh` 未跑** —— 本机非 root Linux 且无 Docker；即便环境具备，第 3 条也会先挡住镜像拉取。已验证的只有：`bash -n` 语法、`install_ncm_command()` 生成物名为 `ncm`、`is_ncm_compose` 守卫识别新装且不误删外来 compose。
-6. **版本接口的 `NCM_BUILD_*` 未做运行时验证** —— 依赖第 4 条的 `up -d`。代码层面写入端（`springboot-backend/Dockerfile:17,18`）与读取端（`VersionController.java:62,78`）已配对改名，`mvn package` 通过，但「接口真的返回 commit 而不是 dev」需要容器起来才能看。
-7. **android/iOS 的 `com.flux` / flux target 保留**：`applicationId` 变更等于换新应用身份、破坏已装用户升级；`NOTICE.md` 声明移动端不换皮；本机无 Xcode/Android SDK。理由逐条在「保留」列。
+1. ~~`cd x && go build ./...` 失败~~ → **已解决**（补 `x/go.sum` 5 行 + `x/go.mod` 2 行）。
+2. ~~CI 未触发 / 镜像不存在~~ → **已解决**。push 与 workflow_dispatch 两条路径均 success，`:latest` 与 `:1.0.1` 双 tag 已在 ghcr。
+3. ~~ghcr 包 private，匿名拉不到~~ → **已解决**。仓库与两个包均已转 public：`gh repo edit --visibility public` + 网页把 `ncm-backend` / `ncm-frontend` 改为 Public，`gh api` 复核 `visibility=public`；RA2 匿名 `docker pull` 成功。
+   - 自动化路径均已穷尽并留下证据：本地两个 PAT 缺 `read:packages`（PATCH 404）；CI 的 `GITHUB_TOKEN` 是 installation token，`GET /user` 直接 403（探针 run 47514835233），无法代表用户改包。**只有网页操作能改**。
+4. ~~Docker 验证全部未执行~~ → **已解决**。RA2（107.148.215.42:50556，Debian 13 trixie / x86_64）装了 Docker 29.10.1，`config` / `up -d` / healthy / 页面 / 版本接口全部实测通过。
+5. ~~完整 `panel_install.sh` 未跑~~ → **已解决**。RA2 真机跑通 exit=0，`ncm` 命令生成并可执行。
+6. ~~版本接口 `NCM_BUILD_*` 未运行时验证~~ → **已解决**。接口返回 `commit=cc211b2` / `buildTime=2026-12-05T10:31:48Z`，与容器内 `NCM_BUILD_*` 一致。
+7. **android/iOS 的 `com.flux` / flux target 保留**（未变）：`applicationId` 变更等于换新应用身份、破坏已装用户升级；`NOTICE.md` 声明移动端不换皮；本机无 Xcode/Android SDK。理由逐条在「保留」列。
 8. **客户端下载链接线上跳转未验证**：已改用 `https://github.com/sylanxp/NCM/releases` 列表页（`releases/latest` 会被 gost 节点发版顶掉）。
 9. **`TestUDPServiceSwitch` 在 Windows 失败**：既有问题（HEAD 原样复现），与本次改动无关，按约束未修。
+10. **RA2 上的测试实例未清理**：`/root/ncm-test` 占用 6365/6366，装了测试用面板（默认口令 `admin_user`）。若要留作演示可保留；不需要时执行 `ncm` 菜单选「彻底清理」或 `cd /root/ncm-test && docker compose down -v`。
