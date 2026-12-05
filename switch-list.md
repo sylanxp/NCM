@@ -1,4 +1,4 @@
-﻿# switch-list — 上游依赖来源切换全集
+# switch-list — 上游依赖来源切换全集
 
 > **口径**：全仓 `Get-ChildItem -Recurse`，排除 `.git/` 与二进制（`.png/.webp/.ico/.ipa/.apk/.jar/.ttc/.jpg/.xuserstate/.plist/.xcscheme`）。
 > **匹配大小写敏感**（`Select-String -CaseSensitive`）。上一轮用默认不区分大小写，把 `getMsg` / `timeoutMs` / `clientMsg` 误判成 `Tms`（190 → 149），本表已修正。
@@ -283,6 +283,9 @@
 | `docker compose -f docker-compose-v4/v6.yml config` | **未执行** | — | **本机无任何 Docker 二进制**：`Get-Command docker` 空、`C:\Program Files\Docker` 空目录、全盘 `docker*.exe` 无命中、WSL 调用 180s 无响应被 kill。不用替代方案冒充 |
 | `docker compose up -d` + healthy + 前端页面 + 版本接口 | **未执行** | — | 同上，无 Docker；且即便有，当前 private 包会先被 401 挡住 |
 | 完整 `panel_install.sh`（root + Docker + 联网） | **未执行** | — | 本机非 root Linux、无 Docker。只验证了语法 / 命令生成 / 守卫三段 |
+| **改包可见性（PAT）** | `gh api -X PATCH /user/packages/container/ncm-backend --input {"visibility":"public"}` | **1** | **404 Not Found**。表单体与 JSON 体都试过；对照 `GET /user/packages/container/ncm-backend` = 200。token scopes 缺 `read:packages` |
+| **改包可见性（CI 的 GITHUB_TOKEN）** | run [47509771381](https://github.com/sylanxp/NCM/actions/runs/47509771381) 的 `Ensure ncm-* is publicly pullable` step | **0（continue-on-error）** | **同样 404**：`gh: Not Found (HTTP 404)` → `::warning::PATCH visibility 失败` → 回读 `ncm-backend visibility = private` / `ncm-frontend visibility = private`。两套独立凭据均失败，确认不是单个 token 的问题 |
+| **可选 GHCR 登录（三分支）** | 抽出 `panel_install.sh` 的登录块，用 stub `docker()` 跑三种场景 | **0 / 0 / 0** | ① `GHCR_TOKEN` 未设 → 整段跳过，**零 docker 调用**；② 已设 + 登录成功 → `🔐 登录 GHCR(私有镜像)...` / `✔ 已登录 ghcr.io`；③ 已设 + 登录失败 → `✘ GHCR 登录失败:…带 read:packages` 并 **exit 1** |
 
 ## 换名以外的行为差异（单列，不与本次改动混在一起）
 
@@ -296,18 +299,19 @@
 | 6 | `vite-frontend/package.json` `name: flux-panel` → `ncm-panel` | 仅 npm 包名，不影响构建产物 | 已改 |
 | 7 | `tools/apply-branding.mjs` 的 `ROOT` 从 `new URL(import.meta.url).pathname` 改为 `fileURLToPath` | 原写法是**百分号编码**的，路径含空格/中文时所有 `fs.existsSync` 失败 → 工具静默报「0 处」。改前在 `D:\AI Tools\DSHwork\逆向\...` 下 25 个文件全部 SKIP | 已改，实测 0 SKIP |
 | 8 | `tools/apply-branding.mjs` 规则顺序：站点/仓库/下载页三条前移到「产品名」之前 | 仓库名 `NCM` 与产品名是同一个串。若先跑产品名，`sylanxp/NCM` 会变成 `sylanxp/<产品名>`，仓库地址规则从此**永远匹配不到**（原 TMS 时代不冲突是因为 `Teminuosi/Tms` 与 `TMS` 大小写不同） | 已改，实测仓库规则命中 9 处 |
+| 9 | `panel_install.sh` 新增**可选** GHCR 登录（`GHCR_USER` / `GHCR_TOKEN`） | 包为 public 时零影响（`GHCR_TOKEN` 空即跳过）；包为 private 时靠它才能 `compose up`。凭据只从环境变量读，不落仓库、不进命令行 | 已改，三分支实测 |
 
 
 ## 后续项 / 阻塞
 
 1. ~~`cd x && go build ./...` 失败~~ → **已解决**。补 `go-gost/x/go.sum` 5 行 + `go-gost/x/go.mod` 2 行（`go-ole`、`yusufpapurcu/wmi`）。根因是既有缺陷（HEAD a68061e 原样复现），未改任何 `x/` 协议实现。
 2. ~~CI 未触发 / 镜像不存在~~ → **已解决**。push 与 workflow_dispatch 两条路径均 success，`:latest` 与 `:1.0.1` 双 tag 已推上 ghcr，release 1.0.1 的 7 个资产齐备（含 `install.sh` 依赖的 `gost-amd64`/`gost-arm64`）。
-3. **【硬阻塞】ghcr 两个包是 `private`，匿名拉不到** —— 与 Docker 缺失相互独立，是「能部署」的第二个卡点。
-   - 证据：`GET https://ghcr.io/token?scope=repository:sylanxp/ncm-backend:pull` → `{"code":"UNAUTHORIZED","message":"authentication required"}`；manifest 端点 401。
-   - 而 `panel_install.sh` **没有 `docker login` 步骤**（全文 grep `docker login` 0 命中），干净 VPS 上 `docker compose up` 必然 `denied`。
-   - 尝试改可见性失败：`gh api -X PATCH /user/packages/container/ncm-backend`（表单体与 JSON 体都试过）→ **404 Not Found**。当前 token scopes = `admin:repo_hook, delete:packages, gist, read:org, read:user, repo, workflow, write:packages`，**缺 `read:packages`**（GitHub 的「Update a package」要求 `read:packages` + `write:packages` 同时具备）。
-   - 解除方式（二选一，都需你操作）：① 网页 `Settings → Packages` 把 `ncm-backend` / `ncm-frontend` 改成 Public；② `gh auth refresh -h github.com -s read:packages` 后重跑 PATCH。
-   - 为什么不能用「在 `panel_install.sh` 里加 `docker login`」绕过：那要把 PAT 写进脚本，违反「凭据只走 .env / 秘密存储」的约束。
+3. **ghcr 两个包仍是 `private`，匿名拉不到 —— 已给 workaround，但仍建议改成 public**
+   - 证据：`GET https://ghcr.io/token?scope=repository:sylanxp/ncm-backend:pull` → `{"code":"UNAUTHORIZED","message":"authentication required"}`；manifest 端点 401；`visibility=private`。
+   - **两条独立路径都改不动**：① 本地 PAT（`gh api -X PATCH …`，表单体/JSON 体）→ 404；② CI 里用 `GITHUB_TOKEN`（`permissions.packages: write`）→ 同样 404（run 47509771381）。本地两个 PAT 的 scopes 均为 `admin:repo_hook, delete:packages, gist, read:org, read:user, repo, workflow, write:packages`，**都缺 `read:packages`**。
+   - **workaround 已落地**：`panel_install.sh` 支持 `GHCR_TOKEN`（+ 可选 `GHCR_USER`）环境变量登录，为空则完全跳过。用法：`GHCR_TOKEN=$(cat ~/.ghcr-pat) ./panel_install.sh`。凭据不落仓库、不进命令行。
+   - **仍推荐改 public**：public 后安装脚本无需任何凭据，`install.sh` / `panel_install.sh` 的分发体验才和 TMS 时代一致。两种做法（都需你操作）：① 网页 `Settings → Packages` 把 `ncm-backend` / `ncm-frontend` 改成 Public；② `gh auth refresh -h github.com -s read:packages` 后我重跑 PATCH。
+   - 顺带说明：CI 里那两步 `Ensure ncm-* is publicly pullable` 保留了 —— 一旦 token 权限到位，它们会自动把包置为 public 并在日志里留下 visibility 回读；当前只会产出 `::warning::`，不阻断出包。
 4. **Docker 本地验证全部未执行** —— 本机无任何 Docker 二进制：`Get-Command docker` 空、`C:\Program Files\Docker` 为空目录、全盘 `docker*.exe` 无命中、WSL 调用 180s 无响应被 kill。因此以下四项一条都没跑，也不拿替代方案顶替：`docker compose -f docker-compose-v4.yml config`、`-f docker-compose-v6.yml config`、`up -d` 三服务 healthy、前端页面可访问 / 版本接口返回 `NCM_BUILD_*`。
 5. **完整 `panel_install.sh` 未跑** —— 本机非 root Linux 且无 Docker；即便环境具备，第 3 条也会先挡住镜像拉取。已验证的只有：`bash -n` 语法、`install_ncm_command()` 生成物名为 `ncm`、`is_ncm_compose` 守卫识别新装且不误删外来 compose。
 6. **版本接口的 `NCM_BUILD_*` 未做运行时验证** —— 依赖第 4 条的 `up -d`。代码层面写入端（`springboot-backend/Dockerfile:17,18`）与读取端（`VersionController.java:62,78`）已配对改名，`mvn package` 通过，但「接口真的返回 commit 而不是 dev」需要容器起来才能看。
