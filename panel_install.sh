@@ -494,6 +494,9 @@ JWT_SECRET=$JWT_SECRET
 FRONTEND_PORT=$FRONTEND_PORT
 BACKEND_PORT=$BACKEND_PORT
 EOF
+  # 里面有 DB_PASSWORD / JWT_SECRET。不显式设权限的话全看调用方 umask:
+  # 硬化过的 root shell(077) 得到 600,普通 terminal(022) 得到 644 —— 同一份脚本两种结果。
+  chmod 600 .env
 
   # 清理上一次失败/中断留下的旧容器与数据卷。
   # 关键坑:MySQL 初始化中断过一次后,mysql_data 卷里会残留半拉子文件,
@@ -605,6 +608,13 @@ update_panel() {
   if [ "$NCM_IPV6" = "1" ]; then
     echo "🚀 NCM_IPV6=1，启用 Docker IPv6 配置..."
     configure_docker_ipv6
+  fi
+
+  # 顺手收紧已有 .env 的权限:老版本安装留下的 644 里有 DB_PASSWORD / JWT_SECRET。
+  # 用 if 而不是 `[ -f .env ] && chmod ...`:后者在 .env 不存在时整条返回 1,
+  # 这个脚本开头有 set -e,虽然这种 AND 列表通常不会被 set -e 捕获,但不值得赌。
+  if [ -f .env ]; then
+    chmod 600 .env
   fi
 
   echo "🛑 停止当前服务..."
