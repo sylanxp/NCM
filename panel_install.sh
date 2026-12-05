@@ -519,6 +519,14 @@ EOF
   fi
 
   echo "[3/4] 拉取镜像并启动服务(首次约 1-3 分钟,请耐心等待)..."
+  # 这一步的标题一直写着「拉取镜像」,但原来直接 up -d —— 而 up -d 在本地已有同名 tag 时
+  # 不会去 registry 查新。加上上面的 down -v 不带 --rmi,重装时镜像还在,于是旧 :latest
+  # 被原样再起一遍:装完看着一切正常,版本却没变(RA2 实测,panelVersion 仍报旧值)。
+  # 这里显式拉一次。拉不到就退回本地已有镜像继续,不让网络问题挡住重装。
+  if ! $DOCKER_CMD pull >/tmp/ncm_pull.log 2>&1; then
+    echo "      ⚠️ 拉取镜像失败,退回使用本地已有镜像(版本可能不是最新):"
+    tail -5 /tmp/ncm_pull.log 2>/dev/null | sed "s/^/         /"
+  fi
   # 进度条太吵会把最后的访问信息刷走,这里只留结果;失败时再把日志打出来
   if ! $DOCKER_CMD up -d >/tmp/ncm_up.log 2>&1; then
     echo "      ✘ 启动失败,以下是错误信息:"
