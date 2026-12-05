@@ -621,7 +621,14 @@ update_panel() {
   $DOCKER_CMD down
 
   echo "⬇️ 拉取最新镜像..."
-  $DOCKER_CMD pull
+  # 和 install_panel 一致:拉不到就退回本地已有镜像继续。
+  # 这里比 install 更要紧 —— 上面那句 down 已经把容器停了,而脚本开头有 set -e,
+  # 裸调 pull 一旦失败(registry 抽风 / 网络抖动)就会直接中断,
+  # 面板当场处于停服状态,还看不到任何解释。容错后至少能带着旧镜像起来。
+  if ! $DOCKER_CMD pull >/tmp/ncm_pull.log 2>&1; then
+    echo "   ⚠️ 拉取镜像失败,退回使用本地已有镜像(版本可能不是最新):"
+    tail -5 /tmp/ncm_pull.log 2>/dev/null | sed "s/^/      /"
+  fi
 
   echo "🚀 启动更新后的服务..."
   $DOCKER_CMD up -d
