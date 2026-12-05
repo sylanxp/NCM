@@ -295,6 +295,12 @@
 | 登录 | RA2 `POST /api/v1/user/login` `{"username":"admin_user","password":"admin_user"}` | **200 code=0** | 返回 `role_id:0`、`requirePasswordChange:true`、JWT token |
 | `is_ncm_compose` 守卫（真机） | 从 `/usr/local/bin/ncm-panel.sh` 抽出函数，在真实安装目录与外来目录各跑一次 | **0** | 真实目录（compose 含 `ghcr.io/sylanxp/ncm-*`）→ **RECOGNIZED**；`/tmp/foreign` 的 `nginx:alpine` compose → **MISSED（正确，不误删）** |
 | `ncm` 命令 | RA2 `/usr/local/bin/ncm status` | **0** | 输出三容器 `Up … (healthy)` 与端口映射；`bash -n /usr/local/bin/ncm` 通过 |
+| 客户端下载链接 | `GET https://github.com/sylanxp/NCM/releases` | **200** | 页面可达（`CLIENT_DOWNLOAD_URL` 指向此处） |
+| **release 资产新鲜度（发现并修复）** | 对比 `releases/download/1.0.1/<f>` 与 main 的 SHA256 | — | **1.0.1 资产过期**：compose-v4 `2355 B` vs main `2709 B`、v6 `2415 B` vs `2769 B`、panel_install.sh `74325 B` vs `75909 B`。bump `VERSION` → `1.0.2` 重建后，1.0.2 资产 digest 与 main **逐字相同**：v4 `dd505a17…`、v6 `970e2ada…`、panel_install.sh `8ba6bdd8…`、gost.sql `9c4a3b27…`、install.sh `cc3ead14…` |
+| 1.0.2 镜像 | `gh api /user/packages/container/<pkg>/versions` | — | `ncm-backend` 与 `ncm-frontend` 各有 `1.0.2,latest` 双 tag；digest `sha256:b7f1aa21…` / `sha256:f23812db…`，与 RA2 `docker inspect` 的镜像 Id（`b7f1aa2121e3` / `f23812dbc917`）一致 |
+| **1.0.2 端到端重装** | RA2 `bash ./panel_install.sh`（从 main 拉最新） | **0** | 端口 6366/6365 被旧容器占 → 自动改用 **6367 / 6368**（不是双双撞到 6367，**端口去重修复在真实冲突下生效**）；下载的 compose 含新 healthcheck；`gost.sql` 落盘即 `-rw-r--r--`；三服务 3/3 healthy |
+| 1.0.2 版本接口 | RA2 `POST /api/v1/version/info` | **200 code=0** | `{"buildTime":"2026-12-05T12:09:53Z","commit":"0e9a301","panelVersion":"1.0.2","updateAvailable":false}`；容器内 `NCM_BUILD_COMMIT=0e9a301` 一致 |
+| **默认口令加固** | RA2 `UPDATE user SET pwd=MD5(<随机>)` + 双向登录验证 | **0** | 旧口令 `admin_user` → `{"code":-1,"msg":"账号或密码错误"}`；新口令 → `code:0` + token。口令写入 `/root/ncm-test/ADMIN_PASSWORD`（`-rw-------`），未进对话 |
 
 ## 换名以外的行为差异（单列，不与本次改动混在一起）
 
@@ -312,6 +318,8 @@
 | 10 | `panel_install.sh` 下载 `gost.sql` 后 `chmod 644` | 该文件由 mysql 容器里的 **mysql 用户（非 root）** 读取。调用方 shell 若 `umask=077`（硬化 root shell 常见），下载即 600 → 容器内 `Permission denied` → 初始化 SQL 被**静默跳过**。现象极具迷惑性：三容器全 healthy、前端 200，但登录报「表不存在」 | RA2 真机复现并修复；修复后 19 张表全导入 |
 | 11 | `panel_install.sh` 端口分配去重 | 前后端各自独立调 `pick_free_port`，两次扫描互不知情。6365/6366 同时被占时双双收敛到同一空闲端口（RA2 实测都变成 6367）→ `Bind for 0.0.0.0:6367 failed: port is already allocated`，现场看着像面板装坏 | RA2 真机复现并修复；修复后回到 6365/6366 |
 | 12 | `docker-compose-v4/v6.yml` 给 `frontend` 补 healthcheck | 原来 frontend 无 healthcheck，`docker ps` 只显示 `Up` 不显示 `(healthy)`，三服务健康状态不可观测。探活必须写 `127.0.0.1` 而非 `localhost` —— 容器内 `localhost` 先解析到 `::1`，而 nginx 只监听 `0.0.0.0:80`，用 localhost 会永远 `Connection refused`（已实测） | 已改，RA2 3/3 healthy |
+| 13 | `VERSION` 1.0.1 → 1.0.2（同步 `PANEL_VERSION`、前端 `VERSION`/`APP_VERSION`） | release 资产由 CI 在打 tag 时上传，**不随 main 自动更新**。1.0.1 的资产停在修复之前，从 release 页直接下脚本的人会拿到无 `chmod 644`、无端口去重的版本。版本号必须跟内容走，所以 bump 而不是覆盖旧 tag | 已发 1.0.2，资产与 main 逐字一致 |
+| 14 | RA2 默认口令改为随机值 | 面板默认 `admin_user/admin_user` 且公网 6367 可直接访问。测试实例留在公网等于开放后台 | 已改；口令在 `/root/ncm-test/ADMIN_PASSWORD`（600） |
 
 
 ## 后续项 / 阻塞
@@ -324,6 +332,7 @@
 5. ~~完整 `panel_install.sh` 未跑~~ → **已解决**。RA2 真机跑通 exit=0，`ncm` 命令生成并可执行。
 6. ~~版本接口 `NCM_BUILD_*` 未运行时验证~~ → **已解决**。接口返回 `commit=cc211b2` / `buildTime=2026-12-05T10:31:48Z`，与容器内 `NCM_BUILD_*` 一致。
 7. **android/iOS 的 `com.flux` / flux target 保留**（未变）：`applicationId` 变更等于换新应用身份、破坏已装用户升级；`NOTICE.md` 声明移动端不换皮；本机无 Xcode/Android SDK。理由逐条在「保留」列。
-8. **客户端下载链接线上跳转未验证**：已改用 `https://github.com/sylanxp/NCM/releases` 列表页（`releases/latest` 会被 gost 节点发版顶掉）。
+8. ~~客户端下载链接未验证~~ → **已验证**。`https://github.com/sylanxp/NCM/releases` 返回 **200**。仍用列表页而非 `releases/latest`（节点 gost 发版会顶掉 latest）。
 9. **`TestUDPServiceSwitch` 在 Windows 失败**：既有问题（HEAD 原样复现），与本次改动无关，按约束未修。
-10. **RA2 上的测试实例未清理**：`/root/ncm-test` 占用 6365/6366，装了测试用面板（默认口令 `admin_user`）。若要留作演示可保留；不需要时执行 `ncm` 菜单选「彻底清理」或 `cd /root/ncm-test && docker compose down -v`。
+10. **RA2 测试实例仍在运行**（1.0.2，占用 6367/6368，目录 `/root/ncm-test`）。默认口令已改为随机值，存 `/root/ncm-test/ADMIN_PASSWORD`（600，未进对话）。留作演示可保留；不需要时在 `/root/ncm-test` 执行 `docker compose down -v`。
+11. **`:latest` 本地已存在时 `compose up` 不自动重拉**（Docker 默认行为，TMS 时代同样如此）。RA2 实测：重装后 `panelVersion` 仍报 1.0.1；显式 `docker pull` + `up -d --force-recreate` 才变 1.0.2。既有行为未改动，但升级场景需注意。
