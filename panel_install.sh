@@ -467,6 +467,11 @@ install_panel() {
     curl -fsSL -o gost.sql "$GOST_SQL_URL" || { echo "❌ 下载数据库文件失败,请检查网络"; exit 1; }
     grep -qi "CREATE TABLE" gost.sql || { echo "❌ 数据库文件内容不对,请重试"; exit 1; }
   fi
+  # gost.sql 是被 mysql 容器里的 mysql 用户(非 root)读的。若调用方 shell 的 umask 是 077
+  # (硬化过的 root shell 很常见),下载下来就是 600,容器里直接 "Permission denied",
+  # 初始化 SQL 被跳过 —— 现象极具迷惑性:三个容器都 healthy,但登录报 Table 不存在。
+  # 这里显式放开读权限,不受 umask 影响。
+  chmod 644 gost.sql
   echo "      ✔ 完成"
 
   # IPv6 默认关闭(避免改 Docker daemon 导致 mysql 启动失败);需要时用 NCM_IPV6=1 开启

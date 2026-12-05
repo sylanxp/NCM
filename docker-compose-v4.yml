@@ -79,6 +79,14 @@ services:
         condition: service_healthy
     networks:
       - gost-network
+    healthcheck:
+      # 必须写 127.0.0.1 而不是 localhost:容器内 localhost 会先解析到 ::1,
+      # 而 nginx 只监听 0.0.0.0:80,用 localhost 探活会永远 Connection refused。
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 
 volumes:
