@@ -356,5 +356,5 @@
 7. **android/iOS 的 `com.flux` / flux target 保留**（未变）：`applicationId` 变更等于换新应用身份、破坏已装用户升级；`NOTICE.md` 声明移动端不换皮；本机无 Xcode/Android SDK。理由逐条在「保留」列。
 8. ~~客户端下载链接未验证~~ → **已验证**。`https://github.com/sylanxp/NCM/releases` 返回 **200**。仍用列表页而非 `releases/latest`（节点 gost 发版会顶掉 latest）。
 9. **`TestUDPServiceSwitch` 在 Windows 失败**：既有问题（HEAD 原样复现），与本次改动无关，按约束未修。
-10. **RA2 测试实例仍在运行**（1.0.2，占用 6367/6368，目录 `/root/ncm-test`）。默认口令已改为随机值，存 `/root/ncm-test/ADMIN_PASSWORD`（600，未进对话）。留作演示可保留；不需要时在 `/root/ncm-test` 执行 `docker compose down -v`。
+10. **RA2 实例现状（已收尾，2026-12-05 校准）**：目录 **`/root`**（非早期的 `/root/ncm-test`，那套已由用户在 VPS 终端重装到 `/root`，孤儿目录已于本轮删除）；端口 **6365/6366**；账号 **`ncm-admin`**（id=1、role_id=0，用户在面板自设）；`/root/.env` 权限 **`-rw-------`**（本轮由 `update_panel` 的守卫从 644 收紧）；已装 `/usr/local/bin/ncm-panel.sh` = `77709 B` / `sha256:96c744b6…`，即 commit `4e9cc0c` 的内容，含 2 处 pull 容错；三服务 healthy、19 张表、公网 `http://107.148.215.42:6366/` = 200、`NCM_BUILD_COMMIT=50e01ae`。留作演示可保留；不需要时在 `/root` 执行 `docker compose down -v`。
 11. ~~`:latest` 本地已存在时 `compose up` 不自动重拉~~ → **已修复**。`update_panel` 原本就有显式 `pull`（L606），漏的是 `install_panel`；已在该路径 `up -d` 前补 `$DOCKER_CMD pull`（失败退回本地镜像）。RA2 验法：把两个 `:latest` 伪造成 `mysql:5.7`（Id `4bc6bc96…`）后跑完整安装，装完 Id 恢复为 `b7f1aa21…` / `f23812db…`。
